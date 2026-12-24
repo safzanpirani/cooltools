@@ -1,6 +1,6 @@
 // Sound input (microphone, a song file, or a built-in beat), band analysis,
 // and the per-frame modulation that turns bands and waves into slider moves:
-// value = base + amount * (max - base), so the slider sets the floor.
+// value = base + amount * reach * (max - base), so the slider sets the floor.
 import { EFFECT_BY_ID } from "./effects/list";
 import type { AudioBand, ModSource, PipelineNode } from "./effects/types";
 
@@ -190,7 +190,7 @@ export function applyMods(pipeline: PipelineNode[], time: number): PipelineNode[
       if (c?.type !== "slider") continue;
       const base = Number(params[uniform] ?? c.default);
       // whole-step sliders (cells, levels) still move smoothly in between
-      const value = base + wave(node.mods[uniform], time) * (c.max - base);
+      const value = base + wave(node.mods[uniform], time) * (c.max - base) * (node.reach?.[uniform] ?? 1);
       if (params === node.params) params = { ...params };
       params[uniform] = Math.min(c.max, value);
     }

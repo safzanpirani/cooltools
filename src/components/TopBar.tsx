@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { SCENE_NAMES, type SceneId } from "../gl/scenes";
 import { cameraMessage, MediaError, openFile } from "../media";
-import { canRecord, copyText, download, gifBlob, pictureBlob, shareUrl } from "../save";
+import { canRecord, copyText, deliver, gifBlob, pictureBlob, shareUrl } from "../save";
 import { stage } from "../stage";
 import { useStore } from "../store";
 import { useUi } from "../ui";
@@ -66,7 +66,7 @@ export async function share() {
 export async function savePicture(type: "image/png" | "image/jpeg") {
   const { say } = useUi.getState();
   try {
-    download(await pictureBlob(type));
+    await deliver(await pictureBlob(type));
     say("Picture saved");
   } catch {
     say("The picture couldn’t be saved. Try JPEG, which needs less memory.", true);
@@ -210,7 +210,7 @@ function SaveMenu({ phone }: { phone: boolean }) {
                     setGif(0);
                     abort.current = new AbortController();
                     try {
-                      download(await gifBlob(setGif, abort.current.signal));
+                      await deliver(await gifBlob(setGif, abort.current.signal));
                       say("GIF saved");
                     } catch (e) {
                       if (!(e instanceof DOMException)) say("The GIF couldn’t be made. Try again.", true);

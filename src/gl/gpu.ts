@@ -37,6 +37,10 @@ export class Gpu {
   private free: Target[] = [];
   private live = new Set<Target>();
   private clock = 0;
+  // exports set `wait` and block on shaders; live frames never do, and learn
+  // from `missing` that a pass was skipped because its shader is not ready
+  wait = false;
+  missing = false;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -145,7 +149,11 @@ export class Gpu {
     uniforms: Record<string, Value> = {},
     ints: Record<string, number> = {},
   ) {
-    const p = this.program(key, src, true);
+    const p = this.program(key, src, this.wait);
+    if (!p.ready) {
+      this.missing = true;
+      return;
+    }
     this.bind(p, target);
     let unit = 0;
     for (const name in textures) this.tex(p, name, textures[name], unit++);

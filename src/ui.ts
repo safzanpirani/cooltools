@@ -21,7 +21,7 @@ let timer = 0;
 let n = 0;
 export const useUi = create<UiState>((set) => ({
   tab: "looks",
-  category: "Alive",
+  category: "Best",
   bare: false,
   toast: null,
   drop: null,

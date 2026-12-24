@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { download, recordVideo, type Recording } from "../save";
+import { deliver, recordVideo, type Recording } from "../save";
 import { useUi } from "../ui";
 import { Button } from "./parts";
 
@@ -23,9 +23,9 @@ export const useRecorder = create<RecorderState>((set, get) => ({
       set({ rec, seconds, since: performance.now() });
       const timer = seconds ? setTimeout(rec.stop, seconds * 1000 + 60) : 0;
       rec.done
-        .then((blob) => {
+        .then(async (blob) => {
           if (!blob) return;
-          download(blob);
+          await deliver(blob);
           say("Video saved");
         })
         .catch((e: Error) => say(e.message, true))

@@ -8,7 +8,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "liquid",
     name: "Liquid",
-    category: "Alive",
+    category: "Best",
     blurb: "The picture becomes a fluid you stir with the pointer.",
     taps: 3,
     prep: "liquid",
@@ -45,7 +45,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "trails",
     name: "Trails",
-    category: "Alive",
+    category: "Best",
     blurb: "Every frame leaves an echo that zooms, spins and changes color.",
     taps: 1,
     prep: "trails",
@@ -71,7 +71,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "pixelsort",
     name: "Pixel Sort",
-    category: "Alive",
+    category: "Best",
     blurb: "Rows of pixels put in order of brightness, so the picture melts.",
     taps: 1,
     prep: "sort",
@@ -90,7 +90,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "relief",
     name: "Relief",
-    category: "Alive",
+    category: "Best",
     blurb: "Carves the picture into a surface and lights it. Drag the light.",
     taps: 2,
     prep: "relief",
@@ -140,7 +140,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "glow",
     name: "Glow",
-    category: "Alive",
+    category: "Best",
     blurb: "Wide, soft light that spills out of everything bright.",
     taps: 1,
     prep: "glow",
@@ -163,7 +163,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "diffusion",
     name: "True Dither",
-    category: "Alive",
+    category: "Best",
     blurb: "Redraws the picture with a handful of colors, pixel by pixel.",
     taps: 1,
     prep: "diffuse",
@@ -183,7 +183,7 @@ export const SHOWPIECES: Effect[] = [
   {
     id: "glass",
     name: "Ribbed Glass",
-    category: "Alive",
+    category: "Best",
     blurb: "Looks through a fluted window.",
     taps: 3,
     play: { x: "uRibs", y: "uBend" },

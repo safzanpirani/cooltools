@@ -21,7 +21,6 @@ interface Thumb {
   pipeline: PipelineNode[];
   scope: string;
   dirty: boolean;
-  drawn: number;
 }
 interface Readback {
   buffer: WebGLBuffer;
@@ -51,6 +50,8 @@ class Stage {
   lost = false;
 
   private raf = 0;
+  private ticking = false;
+  private again = false;
   private box = { w: 800, h: 500, dpr: 1 };
   private source: Source | null = null;
   private dirty = true;
@@ -69,10 +70,19 @@ class Stage {
   private thumbs = new Set<Thumb>();
   private reads: Readback[] = [];
   private timer: TimerQuery | null = null;
-  private query: { q: WebGLQuery; scale: number } | null = null;
-  private auto = 1;
+  private query: { q: WebGLQuery; scale: number; at: number } | null = null;
+  private samples: number[] = [];
+  private batch: { target: Target; items: Thumb[] } | null = null;
+  private thumbAt = 0;
+  // frames handed to the GPU that it has not finished yet
+  private inflight: WebGLSync[] = [];
+  // Budget: start light, step up when the machine proves it can carry more.
+  private auto = 0.5;
   private autoAt = 0;
-  private slow = 0;
+  private late: number[] = [];
+  private raisedFrom = 0;
+  private ceiling = 1;
+  private ceilingUntil = 0;
   private hold: { w: number; h: number } | null = null;
   private listeners = new Set<() => void>();
   error: string | null = null;
@@ -84,6 +94,8 @@ class Stage {
       this.lost = true;
       this.reads = [];
       this.query = null;
+      this.batch = null;
+      this.inflight = [];
       this.emit();
     };
     const restored = () => {
@@ -100,7 +112,15 @@ class Stage {
     const off = [
       useStore.subscribe((s, p) => {
         if (s.source !== p.source) this.setSource(s.source);
-        if (s.pipeline !== p.pipeline) this.touch();
+        if (s.pipeline !== p.pipeline) {
+          this.touch();
+          // a node that left takes its simulation and targets with it
+          const live = new Set(s.pipeline.map((n) => `stage${n.uid}`));
+          if (p.pipeline.some((n) => !live.has(`stage${n.uid}`))) {
+            this.renderer?.sweep((id) => !id.startsWith("stage") || live.has(id));
+            this.renderer?.gpu.trim(0);
+          }
+        }
         else if (s.compare !== p.compare || s.playing !== p.playing || s.sound !== p.sound) this.invalidate();
       }),
       onPixelsReady(() => {
@@ -163,7 +183,9 @@ class Stage {
       this.videoTime = -1;
       if (source.el instanceof HTMLVideoElement) this.watchVideo(source.el);
     }
-    r.sweep((id) => id.startsWith("stage"));
+    // a new picture starts calm: no stirs or echoes from the last one
+    r.sweep(() => false);
+    this.stirs.length = 0;
     for (const t of this.thumbs) t.dirty = true;
     this.touch();
   }
@@ -195,7 +217,9 @@ class Stage {
     this.wake();
   }
   wake() {
-    if (!this.raf && this.canvas && !document.hidden) {
+    // called from inside a frame it must not start a second loop beside this one
+    if (this.ticking) this.again = true;
+    else if (!this.raf && this.canvas && !document.hidden) {
       this.last = performance.now();
       this.raf = requestAnimationFrame(this.tick);
     }
@@ -203,8 +227,10 @@ class Stage {
 
   // x, y in 0..1 with y up
   stir(x: number, y: number, dx: number, dy: number) {
-    this.stirs.push({ x, y, dx, dy });
-    if (this.stirs.length > 12) this.stirs.splice(0, this.stirs.length - 12);
+    // a slow frame collects many moves; three strokes carry them all
+    const last = this.stirs.at(-1);
+    if (last && this.stirs.length >= 3) Object.assign(last, { x, y, dx: last.dx + dx, dy: last.dy + dy });
+    else this.stirs.push({ x, y, dx, dy });
     this.touch();
   }
   lookAt(x: number, y: number) {
@@ -221,7 +247,7 @@ class Stage {
       canvas.width = THUMB.w;
       canvas.height = THUMB.h;
     }
-    const t: Thumb = { canvas, pipeline, scope: `thumb.${scope}.`, dirty: true, drawn: 0 };
+    const t: Thumb = { canvas, pipeline, scope: `thumb.${scope}.`, dirty: true };
     this.thumbs.add(t);
     this.wake();
     return () => this.thumbs.delete(t);
@@ -311,15 +337,22 @@ class Stage {
 
   private tick = (now: number) => {
     this.raf = 0;
-    const r = this.renderer;
-    if (!r || this.lost || document.hidden || !this.source) return;
+    if (!this.renderer || this.lost || document.hidden || !this.source) return;
+    this.ticking = true;
+    this.again = false;
+    const more = this.frame(this.renderer, this.source, now);
+    this.ticking = false;
+    if (more || this.again) this.raf = requestAnimationFrame(this.tick);
+  };
+
+  // One turn of the loop; true when another one is needed.
+  private frame(r: Renderer, s: Source, now: number): boolean {
     const { pipeline, playing, sound, compare } = useStore.getState();
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     if (playing) this.clock += dt;
     if (sound) updateBands(now);
 
-    const s = this.source;
     const video = s.el instanceof HTMLVideoElement ? s.el : null;
     if (video) {
       const announced = typeof HTMLVideoElement.prototype.requestVideoFrameCallback === "function";
@@ -339,13 +372,15 @@ class Stage {
     if (s.kind === "scene" && playing) this.moveScene(now, dt);
 
     const busy = moving || video !== null || now - this.touched < 170;
-    this.adapt(now, dt, busy);
     const want = this.hold || !busy ? 1 : this.auto;
     if (want !== this.quality) {
       this.quality = want;
       this.dirty = true;
     }
-    if (this.dirty || moving || !this.sharp) {
+    const queued = this.queued(r);
+    if (busy) this.adapt(now, dt, queued >= 2);
+    // two frames are already waiting for the GPU: a third would only pile up
+    if (queued < 2 && (this.dirty || moving || !this.sharp)) {
       const [fw, fh] = this.hold ? [this.hold.w, this.hold.h] : this.restSize();
       const w = Math.max(16, Math.round(fw * want)), h = Math.max(16, Math.round(fh * want));
       const frame: Frame = {
@@ -361,6 +396,7 @@ class Stage {
         step: true,
         still: s.kind === "photo",
         scope: "stage",
+        level: want,
         stirs: this.stirs,
       };
       if (this.draw(r, frame)) {
@@ -372,11 +408,9 @@ class Stage {
     }
     this.pollQuery(r);
     this.pollReads(r);
-    const more = this.drawThumbs(r, now, playing && s.kind !== "photo", now - this.touched < 120);
-    if (moving || this.dirty || !this.sharp || more || this.reads.length || (busy && !video) || this.query) {
-      this.raf = requestAnimationFrame(this.tick);
-    }
-  };
+    const more = this.drawThumbs(r, now);
+    return moving || this.dirty || !this.sharp || more || this.reads.length > 0 || (busy && !video) || this.query !== null;
+  }
 
   private draw(r: Renderer, f: Frame): boolean {
     const gl = r.gpu.gl;
@@ -415,10 +449,15 @@ class Stage {
     }
     if (q) {
       gl.endQuery(timer!.TIME_ELAPSED_EXT);
-      if (ok) this.query = { q, scale: this.quality };
+      if (ok) this.query = { q, scale: this.quality, at: performance.now() };
       else gl.deleteQuery(q);
     }
-    if (resize && r.gpu.stats.targetMB > 90) r.gpu.trim(4);
+    if (ok) {
+      this.inflight.push(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!);
+      gl.flush();
+      // targets of the old size are of no use any more
+      if (resize) r.gpu.trim(0);
+    }
     return ok;
   }
 
@@ -429,70 +468,96 @@ class Stage {
     if (!gl.getParameter(this.timer!.GPU_DISJOINT_EXT)) {
       const ms = gl.getQueryParameter(this.query.q, gl.QUERY_RESULT) / 1e6;
       // cost at full size, assuming work grows with the pixel count
-      const full = ms / (this.query.scale * this.query.scale);
-      this.gpuMs = this.gpuMs === 0 ? full : this.gpuMs + (full - this.gpuMs) * 0.2;
+      // cost at full size, assuming work grows with the pixel count; the low
+      // end of recent samples is this page's own work, the rest is waiting
+      this.samples.push(ms / (this.query.scale * this.query.scale));
+      if (this.samples.length > 12) this.samples.shift();
+      this.gpuMs = [...this.samples].sort((x, y) => x - y)[this.samples.length >> 2];
     }
     gl.deleteQuery(this.query.q);
     this.query = null;
   }
 
-  // Pick the resolution that keeps 60 frames a second while things move. Only
-  // missed frames lower it: GPU timings also count other programs' work.
-  private adapt(now: number, dt: number, busy: boolean) {
-    if (!busy) return;
-    this.slow += ((dt > 0.0215 ? 1 : 0) - this.slow) * 0.08;
-    const since = now - this.autoAt;
-    let want = this.auto;
-    if (this.slow > 0.35 && since > 450) {
-      const guess = this.gpuMs > 0 ? Math.sqrt(11 / this.gpuMs) : 0;
-      want = this.auto * Math.min(0.85, Math.max(0.6, guess / this.auto));
-    } else if (this.slow < 0.04 && since > 1600 && this.auto < 1) want = this.auto * 1.15;
-    want = Math.round(Math.min(1, Math.max(0.35, want)) * 20) / 20;
-    if (want !== this.auto) {
-      this.auto = want;
-      this.autoAt = now;
-      this.slow = 0.12;
+  private queued(r: Renderer): number {
+    const gl = r.gpu.gl;
+    while (this.inflight.length && gl.getSyncParameter(this.inflight[0], gl.SYNC_STATUS) === gl.SIGNALED) {
+      gl.deleteSync(this.inflight.shift()!);
     }
+    return this.inflight.length;
+  }
+
+  // One budget for the picture, the simulations and the previews: fall fast
+  // when frames run long, rise slowly and only with room to spare.
+  private adapt(now: number, dt: number, blocked: boolean) {
+    this.late.push(blocked || dt > 0.0245 ? 1 : 0);
+    if (this.late.length > 14) this.late.shift();
+    const misses = this.late.reduce((n, v) => n + v, 0);
+    const since = now - this.autoAt;
+    const go = (level: number) => {
+      this.auto = Math.round(level * 100) / 100;
+      this.autoAt = now;
+      this.late = [];
+    };
+    if (misses >= 4 && since > 220 && this.auto > 0.3) {
+      // the last step up was one too many: do not try it again for a while
+      if (this.raisedFrom && since < 2500) {
+        this.ceiling = this.raisedFrom;
+        this.ceilingUntil = now + 20_000;
+      }
+      this.raisedFrom = 0;
+      return go(Math.max(0.3, this.auto * (misses >= 9 ? 0.6 : 0.78)));
+    }
+    if (since < 800 || this.late.length < 14 || misses > 0) return;
+    const top = now < this.ceilingUntil ? this.ceiling : 1;
+    const next = Math.min(top, this.auto * 1.22);
+    if (next <= this.auto + 0.01) return;
+    if (this.timer && (this.gpuMs === 0 || this.gpuMs * next * next > 8)) return;
+    const from = this.auto;
+    go(next);
+    this.raisedFrom = from;
   }
 
   // ---- previews ----
 
-  private drawThumbs(r: Renderer, now: number, live: boolean, hands: boolean): boolean {
-    if (this.thumbs.size === 0 || this.reads.length > 4) return this.thumbs.size > 0;
-    let left = hands ? 0 : 2;
-    let more = false;
-    let oldest: Thumb | null = null;
+  // Previews are still pictures, drawn once per source and only on screen: one
+  // per tick at most, once the big picture runs smoothly, four to a read-back.
+  private drawThumbs(r: Renderer, now: number): boolean {
+    let next: Thumb | undefined;
     for (const t of this.thumbs) {
       if (t.dirty) {
-        if (left <= 0) {
-          more = true;
-          continue;
-        }
-        if (this.drawThumb(r, t, now)) left--;
-        else more = true;
-      } else if (live && now - t.drawn > 900 && (!oldest || t.drawn < oldest.drawn)) oldest = t;
+        next = t;
+        break;
+      }
     }
-    if (oldest && left === 2) this.drawThumb(r, oldest, now);
-    return more;
+    if (!next) {
+      if (this.batch) this.sendBatch(r);
+      return false;
+    }
+    if (this.reads.length > 0 || now - this.thumbAt < 45 || this.frames < 12) return true;
+    if (now - this.touched < 150 && this.frames > 60) return true;
+    this.thumbAt = now;
+    this.drawThumb(r, next);
+    return true;
   }
 
-  private drawThumb(r: Renderer, t: Thumb, now: number): boolean {
+  private drawThumb(r: Renderer, t: Thumb) {
     const target = r.gpu.take(THUMB.w, THUMB.h, "rgba8");
     let ok = false;
     try {
       ok = r.render({
         pipeline: t.pipeline,
-        time: this.clock + 1,
+        time: 4,
         dt: 1 / 60,
         w: THUMB.w,
         h: THUMB.h,
         virtual: [340, 255],
         target,
         split: null,
-        scene: this.scene(),
+        scene: this.source?.kind === "scene" ? { id: this.source.scene!, look: [0.12, 0.05], blink: 0, level: 0 } : null,
         step: true,
         still: true,
         thumb: true,
+        level: 1,
         scope: t.scope,
       });
     } catch {
@@ -500,12 +565,30 @@ class Stage {
     }
     if (ok) {
       t.dirty = false;
-      t.drawn = now;
-      this.read(r, target, (pixels) => t.canvas.getContext("2d")?.putImageData(new ImageData(pixels, THUMB.w, THUMB.h), 0, 0));
+      const b = (this.batch ??= { target: r.gpu.take(THUMB.w * 2, THUMB.h * 2, "rgba8"), items: [] });
+      const x = (b.items.length & 1) * THUMB.w, y = (b.items.length >> 1) * THUMB.h;
+      const gl = r.gpu.gl;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, b.target.fbo);
+      gl.blitFramebuffer(0, 0, THUMB.w, THUMB.h, x, y, x + THUMB.w, y + THUMB.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      b.items.push(t);
+      if (b.items.length === 4) this.sendBatch(r);
     }
     r.gpu.give(target);
     r.sweep((id) => !id.startsWith(t.scope));
-    return ok;
+  }
+
+  private sendBatch(r: Renderer) {
+    const { target, items } = this.batch!;
+    this.batch = null;
+    this.read(r, target, (pixels) => {
+      const all = new ImageData(pixels, target.w, target.h);
+      items.forEach((t, i) => {
+        const x = (i & 1) * THUMB.w, y = (i >> 1) * THUMB.h;
+        t.canvas.getContext("2d")?.putImageData(all, -x, -y, x, y, THUMB.w, THUMB.h);
+      });
+    });
+    r.gpu.give(target);
   }
 
   // ---- reading pixels without stopping the page ----
@@ -562,6 +645,7 @@ class Stage {
           step: false,
           still: true,
           scope: "stage",
+          level: 1,
           wait: true,
         });
         if (!ok) throw new Error("nothing drawn");
@@ -582,3 +666,4 @@ export const stage = new Stage();
 
 // numbers for measuring from the console: stage.gpuMs, stage.quality, ...
 (window as unknown as { __stage: Stage }).__stage = stage;
+(window as unknown as { __store: typeof useStore }).__store = useStore;

@@ -11,7 +11,7 @@ import { SoundPanel } from "./SoundPanel";
 import { Stack } from "./Stack";
 
 export const GROUPS: { id: string; label: string; from: string[] }[] = [
-  { id: "Alive", label: "Alive", from: ["Alive"] },
+  { id: "Best", label: "Best", from: ["Best"] },
   { id: "Print", label: "Print", from: ["Halftone", "Pixel"] },
   { id: "Paint", label: "Paint", from: ["Stylize"] },
   { id: "Color", label: "Color", from: ["Color"] },

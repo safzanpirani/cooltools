@@ -59,7 +59,7 @@ const TEXTURE: Recipe[] = [
   (r) => use("halftone", { uCell: r.n(5, 12, 0), uAngle: r.n(10, 50, 0), uFg: r.c[0], uBg: r.yes(0.5) ? r.c[3] : r.c[2] }),
   (r) => use("diffusion", { uPalette: r.yes(0.4) ? 0 : r.n(1, 6, 0), uColors: r.n(3, 9, 0), uPixel: r.n(2, 5, 0), uMethod: r.n(0, 2, 0) }),
   (r) => use("diffusion", { uPalette: r.yes(0.4) ? 0 : r.n(1, 6, 0), uColors: r.n(3, 9, 0), uPixel: r.n(2, 5, 0), uMethod: r.n(0, 2, 0) }),
-  (r) => use("ascii", { uCell: r.n(8, 14, 0), uColor: r.yes(0.6) ? 1 : 0, uInvert: 1, uInk: r.c[2] }),
+  (r) => use("ascii", { uCell: r.n(10, 16, 0), uColor: r.yes(0.7) ? 1 : 0, uInvert: 1, uInk: r.c[2] }),
   (r) => use("stipple", { uCell: r.n(4, 8, 0), uSize: r.n(0.9, 1.3), uInk: r.c[0], uPaper: r.c[3] }),
   (r) => use("voronoi", { uScale: r.n(14, 40, 0), uEdge: r.n(0.2, 0.8) }),
   (r) => use("hexpixel", { uSize: r.n(9, 24, 0), uEdge: r.n(0.2, 0.7) }),
@@ -77,7 +77,7 @@ const COLOR: Recipe[] = [
   (r) => use("gradientmap", { uShadow: r.c[0], uMid: r.c[1], uHigh: r.c[2] }),
   (r) => use("gradientmap", { uShadow: r.c[0], uMid: r.c[1], uHigh: r.c[3] }),
   (r) => use("posterize", { uLevels: r.n(3, 6, 0), uDuotone: r.yes(0.5) ? 1 : 0, uDark: r.c[0], uLight: r.c[2] }),
-  (r) => use("adjust", { uContrast: r.n(1.1, 1.4), uSaturation: r.n(1.1, 1.7), uHue: r.yes(0.5) ? r.n(0, 1) : 0 }),
+  (r) => use("adjust", { uContrast: r.n(1.1, 1.4), uSaturation: r.n(1.1, 1.7), uHue: r.yes(0.6) ? r.n(0, 0.16) + (r.yes(0.5) ? 0 : 0.84) : 0 }),
 ];
 const FINISH: Recipe[] = [
   (r) => use("glow", { uStrength: r.n(0.4, 1), uSize: r.n(0.4, 0.85), uFrom: r.n(0.45, 0.65) }),

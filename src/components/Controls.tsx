@@ -128,7 +128,7 @@ function MaskControls({ node }: { node: PipelineNode }) {
 
 export function Controls({ node }: { node: PipelineNode }) {
   const effect = EFFECT_BY_ID[node.effectId];
-  const { setParam, endEdit, resetNode, duplicateNode, removeNode } = useStore.getState();
+  const { setParam, setReach, endEdit, resetNode, duplicateNode, removeNode } = useStore.getState();
   return (
     <div className="controls">
       {effect.id === "custom" && <CodeEditor node={node} />}
@@ -152,6 +152,11 @@ export function Controls({ node }: { node: PipelineNode }) {
                 live={mod ? () => Number(applyMods([node], stage.now)[0].params[c.uniform]) : undefined}
               />
               <ModButton node={node} control={c} />
+              {mod && (
+                <div className="reach">
+                  <Slider label={`Pushed by ${MOD_NAMES[mod].toLowerCase()}`} min={0} max={1} step={0.01} value={node.reach?.[c.uniform] ?? 1} onChange={(v) => setReach(node.uid, c.uniform, v)} onDone={endEdit} />
+                </div>
+              )}
             </div>
           );
         }

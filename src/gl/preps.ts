@@ -28,6 +28,8 @@ export interface PrepContext {
   step: boolean;
   still: boolean;
   thumb: boolean;
+  // 0..1, how much of the frame budget the machine has shown it can carry
+  level: number;
   stirs: readonly Stir[];
 }
 
@@ -182,8 +184,8 @@ class Liquid implements Prep {
 
   run(c: PrepContext) {
     const { gpu, node } = c;
-    const [vw, vh] = fit(224, c.virtual);
-    const [fw, fh] = fit(c.thumb ? 128 : 512, c.virtual);
+    const [vw, vh] = fit(160, c.virtual);
+    const [fw, fh] = fit(c.thumb ? 128 : 384, c.virtual);
     this.field.ensure(gpu, fw, fh);
     if (c.thumb) {
       gpu.run("fluid.demo", FLUID.demo, this.field.a!, {});
@@ -229,7 +231,8 @@ class Liquid implements Prep {
       this.hasLuma = motion > 0;
       const div = gpu.take(vw, vh);
       gpu.run("fluid.divergence", FLUID.divergence, div, { uVel: vel.a!.tex }, base);
-      for (let i = 0; i < 16; i++) {
+      // the last frame's pressure is the first guess, so few rounds are enough
+      for (let i = c.level < 0.6 ? 5 : 9; i > 0; i--) {
         gpu.run("fluid.pressure", FLUID.pressure, this.pressure.b!, { uVel: this.pressure.a!.tex, uAux: div.tex }, base);
         this.pressure.swap();
       }
@@ -361,7 +364,7 @@ class Glow implements Prep {
     gpu.give(this.out);
     // the halo is smooth, so its size never depends on the output size
     const sizes: [number, number][] = [];
-    for (let long = c.thumb ? 128 : 720; sizes.length < 7 && long >= 10; long /= 2) sizes.push(fit(long, c.virtual));
+    for (let long = c.thumb ? 128 : 512; sizes.length < 7 && long >= 10; long /= 2) sizes.push(fit(long, c.virtual));
     const levels = sizes.map(([w, h]) => gpu.take(w, h));
     const cell = (t: Target) => [1 / t.w, 1 / t.h] as const;
     gpu.run("glow.first", GLOW.first, levels[0], { uTexture: input.tex }, { uCell: cell(levels[0]), uFrom: num(node, "uFrom") });
@@ -413,7 +416,7 @@ class Relief implements Prep {
   run(c: PrepContext) {
     const { gpu, node } = c;
     gpu.give(this.out);
-    const [w, h] = fit(c.thumb ? 200 : 900, c.virtual);
+    const [w, h] = fit(c.thumb ? 200 : 720, c.virtual);
     const a = gpu.take(w, h);
     const b = gpu.take(w, h);
     const r = 0.35 + num(node, "uSmooth") * 3.2;
@@ -580,6 +583,7 @@ class Diffusion implements Prep {
   private size = "";
   private pixels = new Uint8Array(0);
   // a moving picture is read back one frame late, so the page never waits
+  private beat = false;
   private late: { buffer: WebGLBuffer; sync: WebGLSync; size: string } | null = null;
   private palette: { key: string; at: number; data: Float32Array | null } = { key: "", at: -1, data: null };
 
@@ -596,6 +600,8 @@ class Diffusion implements Prep {
     const size = `${w}x${h}`;
     const moving = c.step && !c.still && !c.thumb && this.tex !== null && this.size === size;
     if (this.pixels.length !== w * h * 4) this.pixels = new Uint8Array(w * h * 4);
+    // slower machines redraw the dots at half the rate
+    if (moving && c.level < 0.75 && (this.beat = !this.beat)) return;
     if (moving && this.late && gl.clientWaitSync(this.late.sync, 0, 0) === gl.TIMEOUT_EXPIRED) return;
     const small = gpu.take(w, h, "rgba8");
     gpu.run("shrink", SHRINK, small, { uTexture: c.input!.tex }, { uCell: [1 / w, 1 / h] });

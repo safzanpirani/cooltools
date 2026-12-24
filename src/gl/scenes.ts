@@ -43,14 +43,17 @@ vec3 eye(vec2 p, vec3 skin, vec3 shade, vec3 flick, vec3 iris1, vec3 iris2, vec3
 
   // skin and make-up
   float above = p.y - up0;
-  float grain = fbm(p * 90.0) - 0.5;
-  vec3 col = skin * (1.0 + 0.10 * (fbm(p * 5.0) - 0.5)) ;
+  // make-up follows a softer curve than the lid, so it has no corners
+  float bell = exp(-1.9 * ax * ax);
+  float over = p.y - 0.305 * bell - 0.03 * p.x, under = p.y + 0.205 * bell - 0.03 * p.x;
+  float grain = ns(p * 150.0) - 0.5;
+  vec3 col = skin * (1.0 + 0.09 * (ns(p * 7.0) - 0.5));
   col = mix(col, skin * 1.18 + 0.05, smoothstep(0.42, 0.0, length(p - vec2(0.35, 0.52))));
-  col = mix(col, skin * vec3(0.55, 0.40, 0.55), smoothstep(-0.10, -0.42, p.y - lo) * 0.55);
-  float wing = above - 0.16 * smoothstep(0.1, 0.9, p.x);
-  float powder = smoothstep(0.30, 0.02, wing) * smoothstep(-0.30, 0.04, above) * smoothstep(1.7, 0.6, ax);
+  col = mix(col, skin * vec3(0.55, 0.40, 0.55), smoothstep(-0.06, -0.42, under) * 0.55);
+  float wing = over - 0.16 * smoothstep(0.1, 0.9, p.x);
+  float powder = smoothstep(0.30, 0.02, wing) * smoothstep(-0.34, 0.06, over) * smoothstep(1.9, 0.5, ax);
   col = mix(col, shade, powder * 0.95);
-  col = mix(col, flick, smoothstep(0.40, 0.10, above) * smoothstep(0.02, 0.16, above) * smoothstep(1.35, 0.35, abs(p.x - 0.10) / W) * 0.75);
+  col = mix(col, flick, smoothstep(0.40, 0.10, over) * smoothstep(0.02, 0.16, over) * smoothstep(1.35, 0.35, abs(p.x - 0.10) / W) * 0.75);
   float fold = above - 0.075 * smoothstep(1.05, 0.2, ax);
   col *= 1.0 - 0.62 * smoothstep(0.022, 0.0, abs(fold)) * smoothstep(1.02, 0.7, ax);
   col *= 1.0 - 0.28 * smoothstep(0.07, 0.0, fold) * step(0.0, fold) * smoothstep(1.02, 0.7, ax);
@@ -74,11 +77,12 @@ vec3 eye(vec2 p, vec3 skin, vec3 shade, vec3 flick, vec3 iris1, vec3 iris2, vec3
     d.x *= 1.0 + 0.16 * abs(uLook.x);
     float R = 0.262, r = length(d), q = r / R;
     vec3 ball = vec3(0.97, 0.945, 0.94) - vec3(0.10, 0.20, 0.17) * smoothstep(0.45, 1.0, ax);
-    float vein = smoothstep(0.035, 0.0, abs(fbm(p * vec2(6.0, 15.0) + 3.0) - 0.5)) * smoothstep(0.35, 0.95, ax);
+    float vein = ax < 0.35 ? 0.0 : smoothstep(0.035, 0.0, abs(fbm(p * vec2(6.0, 15.0) + 3.0) - 0.5)) * smoothstep(0.35, 0.95, ax);
     ball = mix(ball, vec3(0.86, 0.30, 0.30), vein * 0.35);
     ball *= 1.0 - 0.30 * smoothstep(0.30, 0.72, length(p * vec2(0.9, 1.5)));
     ball *= 1.0 - 0.32 * smoothstep(R * 1.22, R * 0.98, r);
 
+    if (q < 1.02) {
     vec2 u = d / max(r, 1e-4);
     float fine = fbm(u * 17.0 + q * 1.1);
     float broad = fbm(u * 5.0 + q * 1.8 + 9.0);
@@ -87,11 +91,12 @@ vec3 eye(vec2 p, vec3 skin, vec3 shade, vec3 flick, vec3 iris1, vec3 iris2, vec3
     iris = mix(iris, iris3, smoothstep(0.70, 1.0, q + 0.15 * (fine - 0.5)));
     iris *= 0.42 + 1.15 * ray;
     iris += iris1 * 0.55 * smoothstep(0.07, 0.0, abs(q - 0.50 - 0.10 * (broad - 0.5))) * ray;
-    iris *= 1.0 + 0.75 * max(dot(u, normalize(vec2(0.35, -0.9))), 0.0) * smoothstep(0.3, 0.85, q);
+    iris *= 1.0 + 0.5 * max(dot(u, normalize(vec2(0.35, -0.9))), 0.0) * smoothstep(0.3, 0.85, q);
     iris *= 1.0 - 0.88 * smoothstep(0.84, 1.0, q);
     float pupil = 0.335 + 0.17 * uLevel + 0.012 * sin(uTime * 1.7);
     iris *= smoothstep(pupil - 0.015, pupil + 0.055, q);
     ball = mix(ball, iris, smoothstep(R + px, R - px * 2.0, r));
+    }
 
     ball *= 1.0 - 0.62 * smoothstep(0.17, 0.0, up - p.y);
     ball *= 1.0 - 0.20 * smoothstep(0.05, 0.0, p.y - lo);
@@ -106,7 +111,7 @@ vec3 eye(vec2 p, vec3 skin, vec3 shade, vec3 flick, vec3 iris1, vec3 iris2, vec3
     ball = mix(ball, vec3(1.0), dotl * 0.6);
     float rim = smoothstep(0.020, 0.004, abs(p.y - lo - 0.016)) * smoothstep(1.0, 0.7, ax);
     ball = mix(ball, vec3(0.98, 0.70, 0.66), smoothstep(0.022, 0.0, p.y - lo) * 0.75);
-    ball += rim * 0.30 * smoothstep(0.42, 0.62, fbm(p * vec2(30.0, 4.0)));
+    ball += rim * 0.30 * smoothstep(0.42, 0.62, ns(p * vec2(60.0, 6.0)));
     float duct = smoothstep(0.075, 0.03, length((p - vec2(-W * 0.955, lo + 0.012)) * vec2(0.8, 1.5)));
     ball = mix(ball, vec3(0.90, 0.42, 0.42), duct * 0.8);
     col = mix(col, ball, open);
@@ -138,9 +143,10 @@ void main(){
   p.y -= row * rows;
   float late = clamp(uBlink * 1.0, 0.0, 1.0);
   vec3 c;
-  if (row == 0.0) c = eye(p, vec3(1.0, 0.36, 0.25), vec3(0.10, 0.16, 0.86), vec3(0.98, 0.20, 0.56), vec3(1.0, 0.72, 0.18), vec3(0.05, 0.74, 0.72), vec3(0.01, 0.22, 0.42), late);
-  else if (mod(row, 2.0) == 1.0) c = eye(p, vec3(0.99, 0.76, 0.16), vec3(0.93, 0.13, 0.36), vec3(1.0, 0.46, 0.12), vec3(0.75, 0.95, 0.35), vec3(0.12, 0.62, 0.32), vec3(0.02, 0.20, 0.16), late);
-  else c = eye(p, vec3(0.10, 0.66, 0.66), vec3(0.99, 0.44, 0.18), vec3(1.0, 0.80, 0.24), vec3(1.0, 0.60, 0.40), vec3(0.72, 0.16, 0.38), vec3(0.20, 0.03, 0.18), late);
+  // skin, shade, flick, iris inside out; the eye itself is compiled once
+  vec3 a[6] = vec3[6](vec3(1.0, 0.36, 0.25), vec3(0.10, 0.16, 0.86), vec3(0.98, 0.20, 0.56), vec3(1.0, 0.72, 0.18), vec3(0.05, 0.74, 0.72), vec3(0.01, 0.22, 0.42));
+  if (row != 0.0) a = vec3[6](vec3(0.99, 0.76, 0.16), vec3(0.93, 0.13, 0.36), vec3(1.0, 0.46, 0.12), vec3(0.75, 0.95, 0.35), vec3(0.12, 0.62, 0.32), vec3(0.02, 0.20, 0.16));
+  c = eye(p, a[0], a[1], a[2], a[3], a[4], a[5], late);
   outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 

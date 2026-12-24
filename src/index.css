@@ -175,6 +175,7 @@ progress::-moz-progress-bar { background: var(--go); }
 .slider-value { font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; }
 .controls { display: grid; gap: 6px; padding: 2px 8px 8px; }
 .ctl { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+.reach { grid-column: 1 / -1; padding-left: 14px; margin-bottom: 4px; }
 .row-btn, .switch-row { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--tap); padding: 0 11px; border-radius: 11px; text-align: left; }
 .row-btn:hover, .switch-row:hover { background: var(--track); }
 .row-btn b { font-weight: 500; color: var(--soft); }
@@ -267,7 +268,7 @@ progress::-moz-progress-bar { background: var(--go); }
 .drop-note { position: fixed; z-index: 70; inset: 12px; display: grid; place-items: center; font-size: 28px; font-weight: 600; border-radius: 22px; border: 3px solid var(--go); background: color-mix(in srgb, var(--ground) 72%, transparent); pointer-events: none; }
 .recording { position: fixed; z-index: 45; top: 12px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; }
 .recording i { width: 10px; height: 10px; border-radius: 50%; background: #ff4b3a; }
-.recording b { font: 600 14px/1 var(--mono); min-width: 66px; }
+.recording b { font: 600 14px/1 var(--mono); min-width: 66px; white-space: nowrap; }
 .unbare { position: absolute; right: 16px; bottom: 16px; opacity: 0; transition: opacity 0.2s; }
 .app:hover .unbare, .unbare:focus-within { opacity: 1; }
 
@@ -305,6 +306,8 @@ progress::-moz-progress-bar { background: var(--go); }
   .field { font-size: 16px; }
   .pop-panel { position: fixed; inset: auto 0 0; border-radius: 20px 20px 0 0; border-width: 1px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
   .save { width: auto; }
+  .recording { left: 12px; right: 12px; translate: none; top: calc(10px + env(safe-area-inset-top)); padding: 6px 6px 6px 16px; }
+  .recording b { flex: 1; }
   .toast { top: calc(64px + env(safe-area-inset-top)); }
   .unbare { opacity: 1; }
 }

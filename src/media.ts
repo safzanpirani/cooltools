@@ -7,7 +7,8 @@ const isHeic = (f: File) => /\.hei[cf]$/i.test(f.name) || /hei[cf]/.test(f.type)
 
 async function decode(file: Blob): Promise<ImageBitmap> {
   const max = 8192;
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  // older Safari rejects the option but turns phone photos upright by itself
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => createImageBitmap(file));
   if (Math.max(bitmap.width, bitmap.height) <= max && bitmap.width * bitmap.height <= 40e6) return bitmap;
   const k = Math.min(max / Math.max(bitmap.width, bitmap.height), Math.sqrt(40e6 / (bitmap.width * bitmap.height)));
   const small = await createImageBitmap(bitmap, { resizeWidth: Math.round(bitmap.width * k), resizeHeight: Math.round(bitmap.height * k), resizeQuality: "high" });

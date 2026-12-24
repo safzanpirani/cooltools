@@ -124,7 +124,7 @@ const BASE: Effect[] = [
     controls: [
       slider("uCell", "Cell size", 4, 18, 1, 8),
       toggle("uColor", "Keep color", 0),
-      toggle("uInvert", "Invert", 0),
+      toggle("uInvert", "Invert", 1),
       color("uInk", "Mono ink", "#5cff7a"),
     ],
     glsl: `

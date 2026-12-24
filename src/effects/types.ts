@@ -110,6 +110,8 @@ export interface PipelineNode {
   params: Record<string, ParamValue>;
   // slider uniform -> mod source driving it
   mods?: Record<string, ModSource>;
+  // how much of the way to the maximum that source may push it (default all)
+  reach?: Record<string, number>;
   // GLSL body override (custom shader node only)
   code?: string;
   // limits where the effect applies

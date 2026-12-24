@@ -29,6 +29,7 @@ export interface Frame {
   step: boolean;
   still: boolean;
   thumb?: boolean;
+  level: number;
   // state key for simulations: the stage and the previews never share one
   scope: string;
   // block until every shader is compiled (exports)
@@ -50,6 +51,8 @@ interface Group {
   startsNode: boolean;
 }
 
+// the drawn scenes are soft; more pixels than this only cost time
+const MAX_SCENE_LONG = 1600;
 const MAX_MERGED = 8;
 const MAX_READS = 10;
 
@@ -339,6 +342,7 @@ export class Renderer {
         step: f.step,
         still: f.still,
         thumb: f.thumb === true,
+        level: f.level,
         stirs: f.stirs ?? [],
       });
     }
@@ -362,9 +366,13 @@ export class Renderer {
     this.frame++;
     const active = f.pipeline.filter((n) => n.enabled && EFFECT_BY_ID[n.effectId]);
     const wait = f.wait === true;
+    gpu.wait = wait;
+    gpu.missing = false;
     let groups = this.plan(active, f, true);
     let progs = this.programs(groups, wait);
     if (!progs) {
+      // previews can wait; compiling more shaders for them would only add load
+      if (f.thumb) return false;
       // the merged shader is still compiling: run the effects one by one
       groups = this.plan(active, f, false);
       progs = this.programs(groups, false);
@@ -379,7 +387,8 @@ export class Renderer {
     } else {
       if (main && this.intake) gpu.give(this.intake.target);
       if (main) this.intake = null;
-      picture = gpu.take(f.w, f.h, "rgba8");
+      const k = f.scene && !wait ? Math.min(1, MAX_SCENE_LONG / Math.max(f.w, f.h)) : 1;
+      picture = gpu.take(f.w * k, f.h * k, "rgba8");
       if (!this.drawIntake(picture, f)) {
         gpu.give(picture);
         return false;
@@ -398,6 +407,15 @@ export class Renderer {
       const g = groups[i];
       if (g.startsNode && (g.mixMask || groups[i + 1]?.mixMask === g.stages[0].node)) before = read;
       this.prepare(g, read, picture, f);
+      if (gpu.missing) {
+        // a simulation shader is still compiling: keep the last frame up
+        drop(read);
+        const kept = before;
+        before = null;
+        drop(kept);
+        if (!main) gpu.give(picture);
+        return false;
+      }
       const last = i === groups.length - 1 && !wipe && !g.mixMask;
       const scale = g.stages[0].scale;
       const out = last ? f.target : gpu.take(f.w * scale, f.h * scale);

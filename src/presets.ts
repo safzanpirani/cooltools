@@ -10,7 +10,7 @@ export const PRESETS: Preset[] = [
   {
     name: "Riptide",
     nodes: [
-      { effectId: "liquid", params: { uDrift: 0.2, uGloss: 0.5, uSplit: 0.45, uHeal: 0.38 } },
+      { effectId: "liquid", params: { uDrift: 0.15, uGloss: 0.5, uSplit: 0.45, uHeal: 0.42 } },
       { effectId: "cmyk", params: { uCell: 7 } },
       { effectId: "glow", params: { uStrength: 0.35, uFrom: 0.6, uSize: 0.7 } },
     ],

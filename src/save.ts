@@ -130,16 +130,29 @@ export function recordVideo(): Recording {
 
 const EXTENSION: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "video/mp4": "mp4", "video/webm": "webm" };
 
-export function download(blob: Blob) {
+// Phones get the share sheet, which offers the photo library; the rest a file.
+export async function deliver(blob: Blob) {
   const { source, look } = useStore.getState();
   const base = [source?.name.replace(/\.[^.]+$/, ""), look && look !== "Original" ? look : null]
     .filter(Boolean)
     .join("-")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-");
+  const name = `${base || "cool"}.${EXTENSION[blob.type] ?? "bin"}`;
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
+    const files = [new File([blob], name, { type: blob.type })];
+    if (navigator.canShare({ files })) {
+      try {
+        return await navigator.share({ files });
+      } catch (e) {
+        // closing the sheet is a choice; anything else falls back to a file
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
+    }
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `${base || "cool"}.${EXTENSION[blob.type] ?? "bin"}`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 20_000);
 }

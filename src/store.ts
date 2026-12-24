@@ -53,6 +53,7 @@ interface State {
   setParam: (uid: string, uniform: string, value: ParamValue) => void;
   setParams: (uid: string, values: Record<string, ParamValue>) => void;
   setMod: (uid: string, uniform: string, source: ModSource | null) => void;
+  setReach: (uid: string, uniform: string, reach: number) => void;
   setCode: (uid: string, code: string) => void;
   setMask: (uid: string, mask: Partial<MaskParams> | null) => void;
   clear: () => void;
@@ -112,6 +113,8 @@ export const makeNode = (effectId: string, params: Record<string, ParamValue> = 
 
 export const nodesFromPreset = (preset: Preset): PipelineNode[] => preset.nodes.map((n) => makeNode(n.effectId, n.params));
 
+// sound moves a slider noticeably without throwing the picture away
+const LINK_REACH = 0.35;
 const MAX_HISTORY = 200;
 // one drag, or quick steps on the same control, make one undo step
 let editKey: string | null = null;
@@ -201,7 +204,7 @@ export const useStore = create<State>((set, get) => {
       next.splice(i + 1, 0, copy);
       edit(next, { selected: copy.uid });
     },
-    resetNode: (id) => change(id, (n) => ({ ...n, params: defaultParams(n.effectId), mods: undefined, mask: undefined })),
+    resetNode: (id) => change(id, (n) => ({ ...n, params: defaultParams(n.effectId), mods: undefined, reach: undefined, mask: undefined })),
     setParam: (id, uniform, value) => change(id, (n) => ({ ...n, params: { ...n.params, [uniform]: value } }), `${id}.${uniform}`),
     setParams: (id, values) => change(id, (n) => ({ ...n, params: { ...n.params, ...values } }), `${id}.${Object.keys(values).join()}`),
     setMod: (id, uniform, source) =>
@@ -209,8 +212,12 @@ export const useStore = create<State>((set, get) => {
         const mods = { ...n.mods };
         if (source) mods[uniform] = source;
         else delete mods[uniform];
-        return { ...n, mods: Object.keys(mods).length ? mods : undefined };
+        const reach = { ...n.reach };
+        if (!source) delete reach[uniform];
+        else reach[uniform] ??= LINK_REACH;
+        return { ...n, mods: Object.keys(mods).length ? mods : undefined, reach: Object.keys(reach).length ? reach : undefined };
       }),
+    setReach: (id, uniform, reach) => change(id, (n) => ({ ...n, reach: { ...n.reach, [uniform]: reach } }), `${id}.${uniform}.reach`),
     setCode: (id, code) => change(id, (n) => ({ ...n, code })),
     setMask: (id, mask) =>
       change(
@@ -316,7 +323,7 @@ export function linkSound(pipeline: PipelineNode[]): PipelineNode[] {
     const a = EFFECT_BY_ID[n.effectId].audio;
     if (!a || !n.enabled || left === 0) return n;
     left--;
-    return { ...n, mods: { ...n.mods, [a.uniform]: a.band } };
+    return { ...n, mods: { ...n.mods, [a.uniform]: a.band }, reach: { ...n.reach, [a.uniform]: LINK_REACH } };
   });
 }
 
@@ -326,6 +333,7 @@ type Encoded = {
   on: number;
   p: Record<string, ParamValue>;
   m?: Record<string, ModSource>;
+  r?: Record<string, number>;
   c?: string;
   k?: MaskParams;
 }[];
@@ -341,7 +349,7 @@ export function encodeState(pipeline: PipelineNode[]): string {
     e: n.effectId,
     on: n.enabled ? 1 : 0,
     p: changedParams(n),
-    ...(n.mods && Object.keys(n.mods).length ? { m: n.mods } : {}),
+    ...(n.mods && Object.keys(n.mods).length ? { m: n.mods, ...(n.reach ? { r: n.reach } : {}) } : {}),
     ...(n.code !== undefined ? { c: n.code } : {}),
     ...(n.mask && n.mask.type > 0 ? { k: n.mask } : {}),
   }));
@@ -401,6 +409,16 @@ function decodedMods(effectId: string, value: unknown): Record<string, ModSource
   return Object.keys(mods).length ? mods : null;
 }
 
+function decodedReach(mods: Record<string, ModSource>, value: unknown): Record<string, number> | null {
+  if (!isRecord(value)) return null;
+  const reach: Record<string, number> = {};
+  for (const uniform in mods) {
+    const n = finiteNumber(value[uniform]);
+    if (n !== null) reach[uniform] = clamp(n, 0, 1);
+  }
+  return Object.keys(reach).length ? reach : null;
+}
+
 function decodedMask(value: unknown): MaskParams | null {
   if (!isRecord(value)) return null;
   const mask = defaultMask();
@@ -431,6 +449,7 @@ export function decodeState(hash: string): PipelineNode[] | null {
         continue;
       }
       const mods = decodedMods(item.e, item.m);
+      const reach = mods ? decodedReach(mods, item.r) : null;
       const mask = decodedMask(item.k);
       const code =
         item.e === "custom" &&
@@ -444,6 +463,7 @@ export function decodeState(hash: string): PipelineNode[] | null {
         enabled: item.on === 1,
         params: decodedParams(item.e, item.p),
         ...(mods ? { mods } : {}),
+        ...(reach ? { reach } : {}),
         ...(code !== null ? { code } : {}),
         ...(mask ? { mask } : {}),
       });
