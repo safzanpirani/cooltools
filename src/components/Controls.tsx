@@ -1,92 +1,125 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { applyMods, MOD_NAMES, MOD_SOURCES } from "../audio";
 import { EFFECT_BY_ID } from "../effects/list";
+import { defaultMask, type ModSource, type PipelineNode, type SliderControl } from "../effects/types";
+import { getShaderError, onShaderErrors } from "../gl/renderer";
+import { stage } from "../stage";
 import { useStore } from "../store";
-import { MOD_SOURCES } from "../audio";
-import { getShaderError } from "../gl/renderer";
-import { defaultMask, type PipelineNode } from "../effects/types";
+import { Icon } from "./icons";
+import { Button, ColorField, Segments, Slider, Switch } from "./parts";
 
 function CodeEditor({ node }: { node: PipelineNode }) {
   const setCode = useStore((s) => s.setCode);
   const [draft, setDraft] = useState(node.code ?? "");
-  const [, setTick] = useState(0);
-  const err = node.code ? getShaderError(node.code) : null;
+  const err = useSyncExternalStore(onShaderErrors, () => (node.code ? getShaderError(node.code) : null));
+  const own = useRef(node.code);
+  if (own.current !== node.code) {
+    own.current = node.code;
+    if (node.code !== undefined && node.code !== draft) setDraft(node.code);
+  }
+  // compile while typing; a broken shader leaves the picture as it was
+  useEffect(() => {
+    if (draft === node.code) return;
+    const t = setTimeout(() => {
+      own.current = draft;
+      setCode(node.uid, draft);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [draft, node.code, node.uid, setCode]);
   return (
-    <div className="code-editor">
-      <textarea
-        spellCheck={false}
-        rows={10}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-      />
+    <div className="code">
+      <textarea aria-label="Shader code" spellCheck={false} rows={12} value={draft} onChange={(e) => setDraft(e.target.value)} />
+      {err && <pre role="alert">{err}</pre>}
+    </div>
+  );
+}
+
+function ModButton({ node, control }: { node: PipelineNode; control: SliderControl }) {
+  const setMod = useStore((s) => s.setMod);
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const mod = node.mods?.[control.uniform];
+  useEffect(() => {
+    if (!open) return;
+    root.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const down = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", down, true);
+    return () => window.removeEventListener("pointerdown", down, true);
+  }, [open]);
+  const pick = (m: ModSource | null) => {
+    setMod(node.uid, control.uniform, m);
+    setOpen(false);
+    root.current?.querySelector<HTMLElement>("button")?.focus();
+  };
+  return (
+    <div className="mod" ref={root}>
       <button
-        onClick={() => {
-          setCode(node.uid, draft);
-          // compile happens lazily on the next GL frame; re-read its error
-          setTimeout(() => setTick((t) => t + 1), 120);
-        }}
+        type="button"
+        className={`mod-btn ${mod ? "on" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={mod ? `${control.label} follows ${MOD_NAMES[mod]}` : `Make ${control.label} follow sound or a wave`}
+        title={mod ? `Follows ${MOD_NAMES[mod]}` : "Follow sound or a wave"}
+        onClick={() => setOpen(!open)}
       >
-        ▶ apply shader
+        <Icon name="sound" size={18} />
       </button>
-      {err && <pre className="code-err">{err}</pre>}
+      {open && (
+        <div
+          className="mod-menu"
+          role="menu"
+          aria-label={`${control.label} follows`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setOpen(false);
+              root.current?.querySelector<HTMLElement>("button")?.focus();
+            }
+            const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
+            items[(items.indexOf(document.activeElement as HTMLElement) + d + items.length) % items.length].focus();
+          }}
+        >
+          {[null, ...MOD_SOURCES].map((m) => (
+            <button key={m ?? "none"} type="button" role="menuitemradio" aria-checked={(mod ?? null) === m} onClick={() => pick(m)}>
+              {m ? MOD_NAMES[m] : "Nothing"}
+              {(mod ?? null) === m && <Icon name="check" size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 function MaskControls({ node }: { node: PipelineNode }) {
   const setMask = useStore((s) => s.setMask);
+  const endEdit = useStore((s) => s.endEdit);
   const m = node.mask ?? defaultMask();
-  const num = (
-    label: string,
-    key: "cx" | "cy" | "size" | "feather" | "angle",
-    min: number,
-    max: number,
-    step: number,
-  ) => (
-    <label className="ctl">
-      <span className="ctl-label">{label}</span>
-      <span />
-      <span className="ctl-val">{m[key].toFixed(step < 1 ? 2 : 0)}</span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={m[key]}
-        onChange={(e) => setMask(node.uid, { [key]: +e.target.value })}
-      />
-    </label>
+  const num = (label: string, key: "cx" | "cy" | "size" | "feather" | "angle", min: number, max: number, step: number) => (
+    <Slider key={key} label={label} min={min} max={max} step={step} value={m[key]} origin={defaultMask()[key]} onChange={(v) => setMask(node.uid, { [key]: v })} onDone={endEdit} />
   );
   return (
     <div className="mask">
-      <label className="ctl ctl-row">
-        <span className="ctl-label">mask</span>
-        <select
+      <div className="mask-kind">
+        <span>Where</span>
+        <Segments
+          label="Where the effect applies"
           value={m.type}
-          onChange={(e) => {
-            const t = +e.target.value;
-            setMask(node.uid, t === 0 ? null : { type: t });
-          }}
-        >
-          <option value={0}>off</option>
-          <option value={1}>radial</option>
-          <option value={2}>linear</option>
-        </select>
-      </label>
+          onChange={(t) => setMask(node.uid, t === 0 ? null : { type: t })}
+          options={[{ value: 0, label: "All" }, { value: 1, label: "Circle" }, { value: 2, label: "Side" }]}
+        />
+      </div>
       {m.type > 0 && (
         <>
-          {num("center x", "cx", 0, 1, 0.01)}
-          {num("center y", "cy", 0, 1, 0.01)}
-          {m.type === 1 && num("radius", "size", 0.02, 1, 0.01)}
-          {m.type === 2 && num("angle", "angle", 0, 360, 1)}
-          {num("feather", "feather", 0.001, 0.5, 0.001)}
-          <label className="ctl ctl-row">
-            <span className="ctl-label">invert</span>
-            <input
-              type="checkbox"
-              checked={m.invert > 0.5}
-              onChange={(e) => setMask(node.uid, { invert: e.target.checked ? 1 : 0 })}
-            />
-          </label>
+          {m.type === 2 && num("Angle", "angle", 0, 360, 1)}
+          {num("Soft edge", "feather", 0.001, 0.5, 0.001)}
+          <Switch label="Swap inside and outside" on={m.invert > 0.5} onChange={(v) => setMask(node.uid, { invert: v ? 1 : 0 })} />
         </>
       )}
     </div>
@@ -95,90 +128,48 @@ function MaskControls({ node }: { node: PipelineNode }) {
 
 export function Controls({ node }: { node: PipelineNode }) {
   const effect = EFFECT_BY_ID[node.effectId];
-  const setParam = useStore((s) => s.setParam);
-  const cycleMod = useStore((s) => s.cycleMod);
-  const audioOn = useStore((s) => s.audioOn);
-
+  const { setParam, endEdit, resetNode, duplicateNode, removeNode } = useStore.getState();
   return (
     <div className="controls">
-      {effect.id === "custom" && <CodeEditor key={node.uid} node={node} />}
+      {effect.id === "custom" && <CodeEditor node={node} />}
       {effect.controls.map((c) => {
+        if (c.when && node.params[c.when.uniform] !== c.when.is) return null;
         const val = node.params[c.uniform];
+        const set = (v: number | string) => setParam(node.uid, c.uniform, v);
         if (c.type === "slider") {
           const mod = node.mods?.[c.uniform];
           return (
-            <label key={c.uniform} className="ctl">
-              <span className="ctl-label">{c.label}</span>
-              <button
-                type="button"
-                className={`mod ${mod ? "on" : ""}`}
-                title={
-                  mod
-                    ? `modulated by ${mod} (click to cycle ${MOD_SOURCES.join(" → ")} → off)`
-                    : "link to mic audio band or LFO"
-                }
-                style={audioOn || mod ? undefined : { opacity: 0.35 }}
-                onClick={(e) => {
-                  e.preventDefault();
-                  cycleMod(node.uid, c.uniform);
-                }}
-              >
-                {mod ? `♪${mod}` : "♪"}
-              </button>
-              <span className="ctl-val">{Number(val).toFixed(c.step < 1 ? 2 : 0)}</span>
-              <input
-                type="range"
+            <div key={c.uniform} className="ctl">
+              <Slider
+                label={c.label}
                 min={c.min}
                 max={c.max}
                 step={c.step}
                 value={Number(val)}
-                onChange={(e) => setParam(node.uid, c.uniform, +e.target.value)}
+                origin={c.default}
+                onChange={set}
+                onDone={endEdit}
+                live={mod ? () => Number(applyMods([node], stage.now)[0].params[c.uniform]) : undefined}
               />
-            </label>
+              <ModButton node={node} control={c} />
+            </div>
           );
         }
-        if (c.type === "toggle") {
-          return (
-            <label key={c.uniform} className="ctl ctl-row">
-              <span className="ctl-label">{c.label}</span>
-              <input
-                type="checkbox"
-                checked={Number(val) > 0.5}
-                onChange={(e) => setParam(node.uid, c.uniform, e.target.checked ? 1 : 0)}
-              />
-            </label>
-          );
-        }
-        if (c.type === "select") {
-          return (
-            <label key={c.uniform} className="ctl ctl-row">
-              <span className="ctl-label">{c.label}</span>
-              <select
-                value={Number(val)}
-                onChange={(e) => setParam(node.uid, c.uniform, +e.target.value)}
-              >
-                {c.options.map((o, i) => (
-                  <option key={o} value={i}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            </label>
-          );
-        }
-        // color
+        if (c.type === "toggle") return <Switch key={c.uniform} label={c.label} on={Number(val) > 0.5} onChange={(v) => set(v ? 1 : 0)} />;
+        if (c.type === "color") return <ColorField key={c.uniform} label={c.label} value={String(val)} onChange={set} onDone={endEdit} />;
         return (
-          <label key={c.uniform} className="ctl ctl-row">
-            <span className="ctl-label">{c.label}</span>
-            <input
-              type="color"
-              value={String(val)}
-              onChange={(e) => setParam(node.uid, c.uniform, e.target.value)}
-            />
-          </label>
+          <div key={c.uniform} className="choice">
+            <span>{c.label}</span>
+            <Segments label={c.label} value={Number(val)} onChange={set} options={c.options.map((label, value) => ({ label, value }))} />
+          </div>
         );
       })}
       <MaskControls node={node} />
+      <div className="node-tools">
+        <Button icon="reset" label="Reset" onClick={() => resetNode(node.uid)} />
+        <Button icon="copy" label="Double" onClick={() => duplicateNode(node.uid)} />
+        <Button icon="trash" label="Remove" onClick={() => removeNode(node.uid)} />
+      </div>
     </div>
   );
 }

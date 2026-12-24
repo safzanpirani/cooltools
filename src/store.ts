@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { CUSTOM_DEFAULT, EFFECT_BY_ID, EFFECTS } from "./effects/list";
+import { CUSTOM_DEFAULT, EFFECT_BY_ID } from "./effects/list";
 import {
   defaultMask,
   type MaskParams,
@@ -7,71 +7,74 @@ import {
   type ParamValue,
   type PipelineNode,
 } from "./effects/types";
+import { MOD_SOURCES, startSound, stopSound, type SoundKind } from "./audio";
+import { SCENE_NAMES, type SceneId } from "./gl/scenes";
 import type { Preset } from "./presets";
-import { MOD_SOURCES, startMic, stopMic } from "./audio";
+import { remixNodes } from "./remix";
 
 export interface Source {
-  el: HTMLCanvasElement | HTMLVideoElement;
+  kind: "scene" | "photo" | "video" | "camera";
+  scene?: SceneId;
+  el?: ImageBitmap | HTMLCanvasElement | HTMLVideoElement;
   w: number;
   h: number;
   name: string;
-  live?: boolean;
+  // front cameras read as a mirror
+  mirror?: boolean;
 }
 
 interface State {
   source: Source | null;
   pipeline: PipelineNode[];
-  expanded: string | null;
-  audioOn: boolean;
+  // the node whose controls are open and which dragging on the picture plays
+  selected: string | null;
+  // the look the stack came from, until it is edited by hand
+  look: string | null;
   seed: string | null;
+  sound: SoundKind | null;
   compare: number | null;
-  startAudio: () => Promise<void>;
-  stopAudio: () => void;
-  cycleMod: (uid: string, uniform: string) => void;
+  playing: boolean;
+  past: PipelineNode[][];
+  future: PipelineNode[][];
+
+  select: (uid: string | null) => void;
   setCompare: (v: number | null) => void;
-  setCode: (uid: string, code: string) => void;
-  setMask: (uid: string, mask: Partial<MaskParams> | null) => void;
-  loadVideo: (file: File) => Promise<void>;
-  setSource: (el: HTMLCanvasElement, w: number, h: number, name: string) => void;
-  addEffect: (effectId: string) => void;
+  setPlaying: (v: boolean) => void;
+  undo: () => void;
+  redo: () => void;
+  endEdit: () => void;
+
+  addEffect: (effectId: string, at?: number) => void;
   removeNode: (uid: string) => void;
   toggleNode: (uid: string) => void;
-  moveNode: (uid: string, dir: -1 | 1) => void;
-  setParam: (uid: string, uniform: string, value: ParamValue) => void;
+  moveNode: (uid: string, to: number) => void;
+  duplicateNode: (uid: string) => void;
   resetNode: (uid: string) => void;
-  setExpanded: (uid: string | null) => void;
+  setParam: (uid: string, uniform: string, value: ParamValue) => void;
+  setParams: (uid: string, values: Record<string, ParamValue>) => void;
+  setMod: (uid: string, uniform: string, source: ModSource | null) => void;
+  setCode: (uid: string, code: string) => void;
+  setMask: (uid: string, mask: Partial<MaskParams> | null) => void;
   clear: () => void;
-  surprise: (seed?: string) => void;
-  applyPreset: (preset: Preset) => void;
-  startWebcam: () => Promise<void>;
-  stopWebcam: () => void;
+  applyLook: (preset: Preset | null) => void;
+  remix: (seed?: string) => void;
+
+  startSound: (kind: SoundKind, file?: File) => Promise<void>;
+  stopSound: () => void;
+
+  setScene: (id: SceneId) => void;
+  setPhoto: (el: ImageBitmap | HTMLCanvasElement, w: number, h: number, name: string) => void;
+  loadVideo: (file: File) => Promise<void>;
+  startCamera: (facing?: "user" | "environment") => Promise<void>;
 }
 
-let webcamStream: MediaStream | null = null;
+let cameraStream: MediaStream | null = null;
 let videoUrl: string | null = null;
 let videoEl: HTMLVideoElement | null = null;
+let photo: ImageBitmap | null = null;
 let mediaRequestGeneration = 0;
 
-// stop any live media source (webcam stream or looping video file)
-function releaseMedia() {
-  if (webcamStream) {
-    webcamStream.getTracks().forEach((t) => t.stop());
-    webcamStream = null;
-  }
-  if (videoEl) {
-    videoEl.pause();
-    videoEl.srcObject = null;
-    videoEl.removeAttribute("src");
-    videoEl.load();
-    videoEl = null;
-  }
-  if (videoUrl) {
-    URL.revokeObjectURL(videoUrl);
-    videoUrl = null;
-  }
-}
-
-function releaseCandidateVideo(video: HTMLVideoElement, url?: string) {
+function stopVideo(video: HTMLVideoElement, url?: string | null) {
   video.pause();
   video.srcObject = null;
   video.removeAttribute("src");
@@ -79,311 +82,242 @@ function releaseCandidateVideo(video: HTMLVideoElement, url?: string) {
   if (url) URL.revokeObjectURL(url);
 }
 
-function releaseCandidateStream(video: HTMLVideoElement, stream: MediaStream) {
-  releaseCandidateVideo(video);
-  stream.getTracks().forEach((track) => track.stop());
+// release whatever the previous source held (camera, looping file, bitmap)
+function releaseMedia() {
+  cameraStream?.getTracks().forEach((t) => t.stop());
+  cameraStream = null;
+  if (videoEl) stopVideo(videoEl, videoUrl);
+  videoEl = null;
+  videoUrl = null;
+  photo?.close();
+  photo = null;
 }
 
-const MAX_DIM = 1600;
 let counter = 0;
 const uid = () => `n${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-function defaultParams(effectId: string): Record<string, ParamValue> {
-  const e = EFFECT_BY_ID[effectId];
+export function defaultParams(effectId: string): Record<string, ParamValue> {
   const p: Record<string, ParamValue> = {};
-  for (const c of e.controls) p[c.uniform] = c.default;
+  for (const c of EFFECT_BY_ID[effectId].controls) p[c.uniform] = c.default;
   return p;
 }
 
-export function fitToCanvas(
-  img: CanvasImageSource,
-  iw: number,
-  ih: number,
-): { el: HTMLCanvasElement; w: number; h: number } {
-  const scale = Math.min(1, MAX_DIM / Math.max(iw, ih));
-  const w = Math.round(iw * scale);
-  const h = Math.round(ih * scale);
-  const cv = document.createElement("canvas");
-  cv.width = w;
-  cv.height = h;
-  cv.getContext("2d")!.drawImage(img, 0, 0, w, h);
-  return { el: cv, w, h };
-}
+export const makeNode = (effectId: string, params: Record<string, ParamValue> = {}): PipelineNode => ({
+  uid: uid(),
+  effectId,
+  enabled: true,
+  params: { ...defaultParams(effectId), ...params },
+  ...(effectId === "custom" ? { code: CUSTOM_DEFAULT } : {}),
+});
 
-// a colourful procedural sample so the canvas is never empty
-export function sampleImage(): { el: HTMLCanvasElement; w: number; h: number } {
-  const w = 1200;
-  const h = 800;
-  const cv = document.createElement("canvas");
-  cv.width = w;
-  cv.height = h;
-  const ctx = cv.getContext("2d")!;
-  const g = ctx.createLinearGradient(0, 0, w, h);
-  g.addColorStop(0, "#10183a");
-  g.addColorStop(0.5, "#6b1f6b");
-  g.addColorStop(1, "#ff6b3d");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  for (let i = 0; i < 7; i++) {
-    const rg = ctx.createRadialGradient(
-      120 + i * 150,
-      h * (0.3 + 0.4 * Math.sin(i)),
-      0,
-      120 + i * 150,
-      h * (0.3 + 0.4 * Math.sin(i)),
-      220,
-    );
-    rg.addColorStop(0, `hsla(${i * 50}, 90%, 65%, 0.85)`);
-    rg.addColorStop(1, "transparent");
-    ctx.fillStyle = rg;
-    ctx.fillRect(0, 0, w, h);
-  }
-  ctx.fillStyle = "rgba(255,255,255,0.95)";
-  ctx.font = "bold 160px ui-monospace, monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("cool", w / 2, h / 2);
-  return { el: cv, w, h };
-}
+export const nodesFromPreset = (preset: Preset): PipelineNode[] => preset.nodes.map((n) => makeNode(n.effectId, n.params));
 
-// seeded RNG (xmur3 string hash -> mulberry32) so remixes are reproducible
-function seededRng(seed: string): () => number {
-  let h = 1779033703 ^ seed.length;
-  for (let i = 0; i < seed.length; i++) {
-    h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
-  }
-  let a = (h ^= h >>> 16) >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+const MAX_HISTORY = 200;
+// one drag, or quick steps on the same control, make one undo step
+let editKey: string | null = null;
+let editAt = 0;
+
+export const useStore = create<State>((set, get) => {
+  // every change to the stack goes through here, so everything can be undone
+  const edit = (pipeline: PipelineNode[], extra: Partial<State> = {}, key: string | null = null) => {
+    const s = get();
+    if (pipeline === s.pipeline) return;
+    const now = performance.now();
+    const joined = key !== null && key === editKey && now - editAt < 900 && s.past.length > 0;
+    editKey = key;
+    editAt = now;
+    set({
+      pipeline,
+      look: null,
+      past: joined ? s.past : [...s.past.slice(-MAX_HISTORY + 1), s.pipeline],
+      future: [],
+      ...extra,
+    });
   };
-}
-
-export const useStore = create<State>((set) => ({
-  source: null,
-  pipeline: [],
-  expanded: null,
-  audioOn: false,
-  seed: null,
-  compare: null,
-
-  setCompare: (v) => set({ compare: v }),
-
-  setCode: (id, code) =>
-    set((s) => ({
-      pipeline: s.pipeline.map((n) => (n.uid === id ? { ...n, code } : n)),
-    })),
-
-  setMask: (id, mask) =>
-    set((s) => ({
-      pipeline: s.pipeline.map((n) =>
-        n.uid === id
-          ? {
-              ...n,
-              mask:
-                mask === null
-                  ? undefined
-                  : { ...(n.mask ?? defaultMask()), ...mask },
-            }
-          : n,
-      ),
-    })),
-
-  loadVideo: async (file) => {
-    const generation = ++mediaRequestGeneration;
-    const url = URL.createObjectURL(file);
-    const video = document.createElement("video");
-    video.src = url;
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    try {
-      await video.play();
-    } catch (error) {
-      releaseCandidateVideo(video, url);
-      throw error;
-    }
-    if (generation !== mediaRequestGeneration) {
-      releaseCandidateVideo(video, url);
-      return;
-    }
-    releaseMedia();
-    videoEl = video;
-    videoUrl = url;
-    const iw = video.videoWidth || 1280;
-    const ih = video.videoHeight || 720;
-    const scale = Math.min(1, MAX_DIM / Math.max(iw, ih));
+  const change = (id: string, f: (n: PipelineNode) => PipelineNode, key: string | null = null) =>
+    edit(get().pipeline.map((n) => (n.uid === id ? f(n) : n)), {}, key);
+  const travel = (from: "past" | "future", to: "past" | "future") => {
+    const s = get();
+    const pipeline = s[from].at(-1);
+    if (!pipeline) return;
+    editKey = null;
     set({
-      source: {
-        el: video,
-        w: Math.round(iw * scale),
-        h: Math.round(ih * scale),
-        name: file.name,
-        live: true,
-      },
-    });
-  },
+      pipeline,
+      look: null,
+      [from]: s[from].slice(0, -1),
+      [to]: [...s[to], s.pipeline],
+      selected: pipeline.some((n) => n.uid === s.selected) ? s.selected : null,
+    } as Partial<State>);
+  };
 
-  startAudio: async () => {
-    await startMic();
-    set({ audioOn: true });
-  },
+  return {
+    source: null,
+    pipeline: [],
+    selected: null,
+    look: null,
+    seed: null,
+    sound: null,
+    compare: null,
+    playing: true,
+    past: [],
+    future: [],
 
-  stopAudio: () => {
-    stopMic();
-    set({ audioOn: false });
-  },
+    select: (id) => set({ selected: id }),
+    setCompare: (v) => set({ compare: v }),
+    setPlaying: (v) => {
+      if (v) void videoEl?.play().catch(() => {});
+      else videoEl?.pause();
+      set({ playing: v });
+    },
+    undo: () => travel("past", "future"),
+    redo: () => travel("future", "past"),
+    endEdit: () => {
+      editKey = null;
+    },
 
-  cycleMod: (id, uniform) =>
-    set((s) => ({
-      pipeline: s.pipeline.map((n) => {
-        if (n.uid !== id) return n;
-        const cur = n.mods?.[uniform];
-        const next: ModSource | undefined =
-          cur === undefined
-            ? MOD_SOURCES[0]
-            : MOD_SOURCES[MOD_SOURCES.indexOf(cur) + 1];
-        const mods = { ...(n.mods ?? {}) };
-        if (next) mods[uniform] = next;
+    addEffect: (effectId, at) => {
+      const node = makeNode(effectId);
+      const next = [...get().pipeline];
+      next.splice(at ?? next.length, 0, node);
+      edit(next, { selected: node.uid });
+    },
+    removeNode: (id) => {
+      const s = get();
+      edit(s.pipeline.filter((n) => n.uid !== id), { selected: s.selected === id ? null : s.selected });
+    },
+    toggleNode: (id) => change(id, (n) => ({ ...n, enabled: !n.enabled })),
+    moveNode: (id, to) => {
+      const next = [...get().pipeline];
+      const from = next.findIndex((n) => n.uid === id);
+      if (from < 0 || to < 0 || to >= next.length || from === to) return;
+      next.splice(to, 0, ...next.splice(from, 1));
+      edit(next);
+    },
+    duplicateNode: (id) => {
+      const next = [...get().pipeline];
+      const i = next.findIndex((n) => n.uid === id);
+      if (i < 0) return;
+      const copy = { ...next[i], uid: uid() };
+      next.splice(i + 1, 0, copy);
+      edit(next, { selected: copy.uid });
+    },
+    resetNode: (id) => change(id, (n) => ({ ...n, params: defaultParams(n.effectId), mods: undefined, mask: undefined })),
+    setParam: (id, uniform, value) => change(id, (n) => ({ ...n, params: { ...n.params, [uniform]: value } }), `${id}.${uniform}`),
+    setParams: (id, values) => change(id, (n) => ({ ...n, params: { ...n.params, ...values } }), `${id}.${Object.keys(values).join()}`),
+    setMod: (id, uniform, source) =>
+      change(id, (n) => {
+        const mods = { ...n.mods };
+        if (source) mods[uniform] = source;
         else delete mods[uniform];
-        return { ...n, mods };
+        return { ...n, mods: Object.keys(mods).length ? mods : undefined };
       }),
-    })),
-
-  setSource: (el, w, h, name) => {
-    mediaRequestGeneration++;
-    releaseMedia();
-    set({ source: { el, w, h, name } });
-  },
-
-  addEffect: (effectId) => {
-    const node: PipelineNode = {
-      uid: uid(),
-      effectId,
-      enabled: true,
-      params: defaultParams(effectId),
-      ...(effectId === "custom" ? { code: CUSTOM_DEFAULT } : {}),
-    };
-    set((s) => ({ pipeline: [...s.pipeline, node], expanded: node.uid }));
-  },
-
-  removeNode: (id) =>
-    set((s) => ({ pipeline: s.pipeline.filter((n) => n.uid !== id) })),
-
-  toggleNode: (id) =>
-    set((s) => ({
-      pipeline: s.pipeline.map((n) =>
-        n.uid === id ? { ...n, enabled: !n.enabled } : n,
+    setCode: (id, code) => change(id, (n) => ({ ...n, code })),
+    setMask: (id, mask) =>
+      change(
+        id,
+        (n) => ({ ...n, mask: mask === null ? undefined : { ...(n.mask ?? defaultMask()), ...mask } }),
+        mask === null || "type" in mask || "invert" in mask ? null : `${id}.mask.${Object.keys(mask).join()}`,
       ),
-    })),
+    clear: () => {
+      if (get().pipeline.length) edit([], { selected: null, look: "Original" });
+    },
+    applyLook: (preset) => {
+      const nodes = preset ? nodesFromPreset(preset) : [];
+      edit(get().sound ? linkSound(nodes) : nodes, { selected: null, look: preset?.name ?? "Original" });
+    },
+    remix: (seedArg) => {
+      const seed = seedArg?.trim() || Math.random().toString(36).slice(2, 8);
+      const nodes = remixNodes(seed).map((n) => makeNode(n.effectId, n.params));
+      edit(get().sound ? linkSound(nodes) : nodes, { selected: null, look: "Remix", seed });
+    },
 
-  moveNode: (id, dir) =>
-    set((s) => {
-      const i = s.pipeline.findIndex((n) => n.uid === id);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= s.pipeline.length) return s;
-      const p = [...s.pipeline];
-      [p[i], p[j]] = [p[j], p[i]];
-      return { pipeline: p };
-    }),
+    startSound: async (kind, file) => {
+      await startSound(kind, file);
+      const s = get();
+      set({ sound: kind });
+      // something should move at once, even before anyone links a slider
+      const linked = linkSound(s.pipeline);
+      if (linked !== s.pipeline) edit(linked, { look: s.look });
+    },
+    stopSound: () => {
+      stopSound();
+      set({ sound: null });
+    },
 
-  setParam: (id, uniform, value) =>
-    set((s) => ({
-      pipeline: s.pipeline.map((n) =>
-        n.uid === id ? { ...n, params: { ...n.params, [uniform]: value } } : n,
-      ),
-    })),
-
-  resetNode: (id) =>
-    set((s) => ({
-      pipeline: s.pipeline.map((n) =>
-        n.uid === id ? { ...n, params: defaultParams(n.effectId) } : n,
-      ),
-    })),
-
-  setExpanded: (id) => set({ expanded: id }),
-
-  clear: () => set({ pipeline: [], expanded: null }),
-
-  surprise: (seedArg?: string) => {
-    const seed = seedArg?.trim() || Math.random().toString(36).slice(2, 8);
-    const rng = seededRng(seed);
-    const n = 2 + Math.floor(rng() * 3);
-    const pool = EFFECTS.filter((e) => e.id !== "custom");
-    const nodes: PipelineNode[] = [];
-    for (let i = 0; i < n && pool.length; i++) {
-      const e = pool.splice(Math.floor(rng() * pool.length), 1)[0];
-      const params: Record<string, ParamValue> = {};
-      for (const c of e.controls) {
-        if (c.type === "slider")
-          params[c.uniform] = +(c.min + rng() * (c.max - c.min)).toFixed(3);
-        else if (c.type === "toggle") params[c.uniform] = rng() < 0.5 ? 0 : 1;
-        else if (c.type === "select")
-          params[c.uniform] = Math.floor(rng() * c.options.length);
-        else params[c.uniform] = c.default;
+    setScene: (id) => {
+      mediaRequestGeneration++;
+      releaseMedia();
+      set({ source: { kind: "scene", scene: id, w: 1600, h: 1000, name: SCENE_NAMES[id] }, playing: true });
+    },
+    setPhoto: (el, w, h, name) => {
+      mediaRequestGeneration++;
+      releaseMedia();
+      if (el instanceof ImageBitmap) photo = el;
+      set({ source: { kind: "photo", el, w, h, name }, playing: true });
+    },
+    loadVideo: async (file) => {
+      const generation = ++mediaRequestGeneration;
+      const url = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      video.src = url;
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      try {
+        await video.play();
+      } catch (error) {
+        stopVideo(video, url);
+        throw error;
       }
-      nodes.push({ uid: uid(), effectId: e.id, enabled: true, params });
-    }
-    set({ pipeline: nodes, expanded: null, seed });
-  },
+      if (generation !== mediaRequestGeneration) return stopVideo(video, url);
+      releaseMedia();
+      videoEl = video;
+      videoUrl = url;
+      set({ source: { kind: "video", el: video, w: video.videoWidth || 1280, h: video.videoHeight || 720, name: file.name }, playing: true });
+    },
+    startCamera: async (facing = "user") => {
+      const generation = ++mediaRequestGeneration;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing },
+        audio: false,
+      });
+      const video = document.createElement("video");
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      const drop = () => {
+        stopVideo(video);
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      try {
+        await video.play();
+      } catch (error) {
+        drop();
+        throw error;
+      }
+      if (generation !== mediaRequestGeneration) return drop();
+      releaseMedia();
+      cameraStream = stream;
+      videoEl = video;
+      set({
+        source: { kind: "camera", el: video, w: video.videoWidth || 1280, h: video.videoHeight || 720, name: "Camera", mirror: facing === "user" },
+        playing: true,
+      });
+    },
+  };
+});
 
-  applyPreset: (preset) => {
-    set({ pipeline: nodesFromPreset(preset), expanded: null });
-  },
-
-  startWebcam: async () => {
-    const generation = ++mediaRequestGeneration;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: 1280, height: 720 },
-      audio: false,
-    });
-    const video = document.createElement("video");
-    video.srcObject = stream;
-    video.muted = true;
-    video.playsInline = true;
-    try {
-      await video.play();
-    } catch (error) {
-      releaseCandidateStream(video, stream);
-      throw error;
-    }
-    if (generation !== mediaRequestGeneration) {
-      releaseCandidateStream(video, stream);
-      return;
-    }
-    releaseMedia();
-    webcamStream = stream;
-    videoEl = video;
-    set({
-      source: {
-        el: video,
-        w: video.videoWidth || 1280,
-        h: video.videoHeight || 720,
-        name: "webcam",
-        live: true,
-      },
-    });
-  },
-
-  stopWebcam: () => {
-    mediaRequestGeneration++;
-    releaseMedia();
-    const { el, w, h } = sampleImage();
-    set({ source: { el, w, h, name: "sample" } });
-  },
-}));
-
-export function nodesFromPreset(preset: Preset): PipelineNode[] {
-  return preset.nodes.map((n) => ({
-    uid: uid(),
-    effectId: n.effectId,
-    enabled: true,
-    params: { ...defaultParams(n.effectId), ...(n.params ?? {}) },
-  }));
+// Give every effect that has a good slider for it a band, unless the stack
+// already listens to something.
+export function linkSound(pipeline: PipelineNode[]): PipelineNode[] {
+  if (pipeline.some((n) => n.mods && Object.values(n.mods).some((m) => m !== "sine" && m !== "saw"))) return pipeline;
+  let left = 3;
+  return pipeline.map((n) => {
+    const a = EFFECT_BY_ID[n.effectId].audio;
+    if (!a || !n.enabled || left === 0) return n;
+    left--;
+    return { ...n, mods: { ...n.mods, [a.uniform]: a.band } };
+  });
 }
 
 // ---- URL share (encode pipeline into the hash) ----
@@ -396,11 +330,17 @@ type Encoded = {
   k?: MaskParams;
 }[];
 
+// defaults are filled in again on decode, which keeps links short
+function changedParams(n: PipelineNode): Record<string, ParamValue> {
+  const base = defaultParams(n.effectId);
+  return Object.fromEntries(Object.entries(n.params).filter(([k, v]) => v !== base[k]));
+}
+
 export function encodeState(pipeline: PipelineNode[]): string {
   const min: Encoded = pipeline.map((n) => ({
     e: n.effectId,
     on: n.enabled ? 1 : 0,
-    p: n.params,
+    p: changedParams(n),
     ...(n.mods && Object.keys(n.mods).length ? { m: n.mods } : {}),
     ...(n.code !== undefined ? { c: n.code } : {}),
     ...(n.mask && n.mask.type > 0 ? { k: n.mask } : {}),

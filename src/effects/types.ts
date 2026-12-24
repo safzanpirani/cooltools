@@ -8,6 +8,8 @@ interface ControlBase {
   type: ControlType;
   uniform: string; // also used as the param key
   label: string;
+  // only shown while another param has this value
+  when?: { uniform: string; is: number };
 }
 
 export interface SliderControl extends ControlBase {
@@ -37,6 +39,10 @@ export type Control =
   | SelectControl
   | ColorControl;
 
+// Work a node needs before its shader runs: simulations, wide blurs, sorting.
+// Each kind is implemented in gl/preps.ts and hands extra textures to the GLSL.
+export type PrepKind = "liquid" | "trails" | "glow" | "relief" | "sort" | "diffuse";
+
 export interface EffectResources {
   // extra textures (bound to units >= 1) the effect's glsl declares itself
   textures?: { uniform: string; texture: WebGLTexture }[];
@@ -59,6 +65,13 @@ export interface Effect {
   // multi-pass variant: each entry is a full GLSL body; passes run in order
   // through the ping-pong targets, sharing the same control uniforms.
   passes?: string[];
+  // reads of the input per pixel; cheap neighbours are merged into one shader
+  taps?: number;
+  prep?: PrepKind;
+  // dragging on the picture plays these params (right / up increases)
+  play?: { x?: string; y?: string; absolute?: boolean };
+  // the slider that sounds best when linked to audio, and its band
+  audio?: { uniform: string; band: ModSource };
   // optional one-time GPU resources (e.g. a glyph atlas)
   resources?: (gl: WebGL2RenderingContext) => EffectResources;
 }
@@ -66,7 +79,7 @@ export interface Effect {
 export type ParamValue = number | string;
 
 // frequency band a slider param can be linked to when the mic is live
-export type AudioBand = "level" | "bass" | "mid" | "treble";
+export type AudioBand = "level" | "bass" | "mid" | "treble" | "beat";
 // a param can also be driven by a time-based oscillator (no mic needed)
 export type ModSource = AudioBand | "sine" | "saw";
 

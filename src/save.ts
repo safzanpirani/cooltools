@@ -1,0 +1,164 @@
+// Pictures, GIFs, videos and links out of the stage.
+import { soundTrack } from "./audio";
+import type { EncodeReply, EncodeRequest } from "./encode.worker";
+import { stage } from "./stage";
+import { encodeState, useStore } from "./store";
+
+let worker: Worker | null = null;
+let nextId = 1;
+const jobs = new Map<number, (r: EncodeReply) => void>();
+function send(m: EncodeRequest, transfer: Transferable[] = []) {
+  if (!worker) {
+    worker = new Worker(new URL("./encode.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e: MessageEvent<EncodeReply>) => jobs.get(e.data.id)?.(e.data);
+  }
+  worker.postMessage(m, transfer);
+}
+
+export async function pictureBlob(type: "image/png" | "image/jpeg"): Promise<Blob> {
+  const [w, h] = stage.saveSize();
+  const p = await stage.capture(w, h);
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    jobs.set(id, (r) => {
+      jobs.delete(id);
+      if (r.blob) resolve(r.blob);
+      else reject(new Error(r.error ?? "encoding failed"));
+    });
+    send({ kind: "image", id, pixels: p.pixels.buffer, w, h, type }, [p.pixels.buffer]);
+  });
+}
+
+const GIF = { long: 480, fps: 15, seconds: 3 };
+export async function gifBlob(onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
+  const [sw, sh] = stage.saveSize();
+  const k = GIF.long / Math.max(sw, sh);
+  const w = Math.round(sw * k), h = Math.round(sh * k);
+  const total = GIF.fps * GIF.seconds;
+  const id = nextId++;
+  send({ kind: "gif-start", id, w, h, delay: Math.round(100 / GIF.fps) });
+  let failed: Error | null = null;
+  let wake: (() => void) | null = null;
+  let blob: Blob | null = null;
+  jobs.set(id, (r) => {
+    if (r.error) failed = new Error(r.error);
+    if (r.frame) onProgress(r.frame / total);
+    if (r.blob) blob = r.blob;
+    wake?.();
+  });
+  try {
+    const start = performance.now();
+    for (let i = 0; i < total; i++) {
+      const due = start + (i * 1000) / GIF.fps - performance.now();
+      if (due > 0) await new Promise((f) => setTimeout(f, due));
+      if (signal.aborted) throw new DOMException("cancelled", "AbortError");
+      if (failed) throw failed;
+      const p = await stage.capture(w, h);
+      send({ kind: "gif-frame", id, pixels: p.pixels.buffer }, [p.pixels.buffer]);
+    }
+    send({ kind: "gif-end", id });
+    while (!blob) {
+      await new Promise<void>((f) => (wake = f));
+      if (signal.aborted) throw new DOMException("cancelled", "AbortError");
+      if (failed) throw failed;
+    }
+    return blob;
+  } catch (e) {
+    send({ kind: "gif-drop", id });
+    throw e;
+  } finally {
+    jobs.delete(id);
+  }
+}
+
+// ---- video ----
+
+const VIDEO_TYPES = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8", "video/webm"];
+export const canRecord = (): boolean =>
+  typeof MediaRecorder !== "undefined" && typeof HTMLCanvasElement.prototype.captureStream === "function" && VIDEO_TYPES.some((t) => MediaRecorder.isTypeSupported(t));
+
+export interface Recording {
+  // resolves with the finished file, or null when dropped
+  done: Promise<Blob | null>;
+  stop: () => void;
+  drop: () => void;
+}
+
+export function recordVideo(): Recording {
+  const canvas = stage.canvas;
+  if (!canvas || !canRecord()) throw new Error("This browser cannot record video. Save a GIF instead.");
+  stage.lockSize(true);
+  const stream = canvas.captureStream(60);
+  const track = soundTrack();
+  if (track) stream.addTrack(track.clone());
+  const type = VIDEO_TYPES.find((t) => MediaRecorder.isTypeSupported(t))!;
+  const chunks: Blob[] = [];
+  let dropped = false;
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14_000_000 });
+  const done = new Promise<Blob | null>((resolve, reject) => {
+    const clean = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      stage.lockSize(false);
+    };
+    rec.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    rec.onstop = () => {
+      clean();
+      resolve(dropped || !chunks.length ? null : new Blob(chunks, { type: type.split(";")[0] }));
+    };
+    rec.onerror = () => {
+      clean();
+      reject(new Error("The recording stopped early. Try a shorter one."));
+    };
+  });
+  rec.start(500);
+  const end = () => {
+    if (rec.state !== "inactive") rec.stop();
+  };
+  return {
+    done,
+    stop: end,
+    drop: () => {
+      dropped = true;
+      end();
+    },
+  };
+}
+
+// ---- files and links ----
+
+const EXTENSION: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "video/mp4": "mp4", "video/webm": "webm" };
+
+export function download(blob: Blob) {
+  const { source, look } = useStore.getState();
+  const base = [source?.name.replace(/\.[^.]+$/, ""), look && look !== "Original" ? look : null]
+    .filter(Boolean)
+    .join("-")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${base || "cool"}.${EXTENSION[blob.type] ?? "bin"}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 20_000);
+}
+
+export const shareUrl = () => `${location.origin}${location.pathname}#${encodeState(useStore.getState().pipeline)}`;
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // no clipboard on plain http: select a hidden field instead
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.style.cssText = "position:fixed;opacity:0";
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand("copy");
+    t.remove();
+    return ok;
+  }
+}

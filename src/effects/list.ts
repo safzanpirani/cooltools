@@ -1,4 +1,5 @@
 import { type Effect, slider, toggle, color } from "./types";
+import { SHOWPIECES } from "./showpieces";
 import { buildGlyphAtlas } from "./glyph";
 
 // Shared helpers (LW, luma, lumAt, hash11, hash21, rot) are injected into
@@ -27,7 +28,7 @@ export const CUSTOM_DEFAULT = `vec3 effect(vec2 uv){
   return c * (1.0 - uC * length(p) * 2.0);
 }`;
 
-export const EFFECTS: Effect[] = [
+const BASE: Effect[] = [
   {
     id: "adjust",
     name: "Adjust",
@@ -674,7 +675,7 @@ export const EFFECTS: Effect[] = [
     glsl: `
     vec3 effect(vec2 uv){
       vec3 c = texture(uTexture, uv).rgb;
-      float g = hash21(uv * uResolution + fract(uTime) * 431.0);
+      float g = hash21(floor(uv * uResolution) + 0.5 + fract(uTime) * 431.0);
       c += (g - 0.5) * uGrain * 0.5;
       c += vec3(uWarm * 0.06, 0.0, -uWarm * 0.04);
       c *= clamp(1.0 - uVignette * dot(uv - 0.5, uv - 0.5) * 2.0, 0.0, 1.0);
@@ -814,7 +815,7 @@ export const EFFECTS: Effect[] = [
       vec2 o = vec2(uSmear / uResolution.x, 0.0);
       vec3 c = vec3(texture(uTexture, p + o).r, texture(uTexture, p).g, texture(uTexture, p - o).b);
       float band = step(0.985, hash21(vec2(floor(uv.y * 240.0), floor(uTime * 14.0))));
-      float n = hash21(uv * uResolution + fract(uTime) * 913.0);
+      float n = hash21(floor(uv * uResolution) + 0.5 + fract(uTime) * 913.0);
       c = mix(c, vec3(n), band * uNoise);
       c += (n - 0.5) * 0.06 * uNoise;
       float head = smoothstep(0.06, 0.0, uv.y) * uNoise;
@@ -848,6 +849,61 @@ export const EFFECTS: Effect[] = [
     ],
     glsl: CUSTOM_DEFAULT,
   },
+];
+
+// how each effect behaves in the engine and under the hand:
+// [reads per pixel, drag-x param, drag-y param, audio param, audio band]
+type Trait = [number, string?, string?, string?, ("bass" | "mid" | "treble" | "level" | "beat")?];
+const TRAITS: Record<string, Trait> = {
+  adjust: [1, "uSaturation", "uBrightness", "uSaturation", "mid"],
+  dither: [1, "uLevels", "uScale", "uScale", "bass"],
+  halftone: [1, "uAngle", "uCell", "uCell", "bass"],
+  ascii: [1, undefined, "uCell", "uCell", "bass"],
+  pixelate: [1, "uSize", "uSize", "uSize", "bass"],
+  posterize: [1, "uLevels", "uLevels", "uLevels", "mid"],
+  chromatic: [3, "uAmount", "uAngle", "uAmount", "beat"],
+  crt: [3, "uCurve", "uScan", "uBleed", "beat"],
+  edge: [8, undefined, "uStrength", "uStrength", "mid"],
+  bloom: [26, "uRadius", "uIntensity", "uIntensity", "beat"],
+  wave: [1, "uFreq", "uAmp", "uAmp", "bass"],
+  scatter: [1, "uShift", "uBands", "uShift", "beat"],
+  kuwahara: [65, "uRadius", "uRadius", "uRadius", "bass"],
+  stipple: [1, "uSize", "uCell", "uSize", "bass"],
+  lowpoly: [1, "uEdge", "uSize", "uSize", "bass"],
+  voronoi: [1, "uEdge", "uScale", "uScale", "bass"],
+  crosshatch: [1, "uDensity", "uStrength", "uDensity", "bass"],
+  kaleidoscope: [1, "uSpin", "uZoom", "uZoom", "bass"],
+  gradientmap: [1],
+  threshold: [1, "uKnee", "uThreshold", "uThreshold", "mid"],
+  solarize: [1, undefined, "uThreshold", "uThreshold", "mid"],
+  sharpen: [5, "uAmount", "uAmount", "uAmount", "treble"],
+  neon: [8, "uGlow", "uStrength", "uGlow", "beat"],
+  sketch: [26, "uRadius", "uRadius", "uRadius", "bass"],
+  emboss: [2, "uAngle", "uStrength", "uStrength", "bass"],
+  cmyk: [1, "uCell", "uCell", "uCell", "bass"],
+  film: [1, "uWarm", "uGrain", "uGrain", "treble"],
+  swirl: [1, "uAmount", "uRadius", "uAmount", "bass"],
+  fisheye: [1, "uAmount", "uAmount", "uAmount", "bass"],
+  mirror: [1, "uPos", undefined, "uPos", "bass"],
+  hexpixel: [1, "uEdge", "uSize", "uSize", "bass"],
+  thermal: [1, "uGain", "uGain", "uGain", "level"],
+  blur: [13, "uRadius", "uRadius", "uRadius", "bass"],
+  vhs: [3, "uSmear", "uWobble", "uWobble", "beat"],
+  invert: [1, "uAmount", "uAmount", "uAmount", "beat"],
+  custom: [99, "uA", "uB", "uA", "bass"],
+};
+
+export const EFFECTS: Effect[] = [
+  ...SHOWPIECES,
+  ...BASE.map((effect): Effect => {
+    const [taps, x, y, uniform, band] = TRAITS[effect.id] ?? [99];
+    return {
+      ...effect,
+      taps,
+      ...(x || y ? { play: { x, y } } : {}),
+      ...(uniform && band ? { audio: { uniform, band } } : {}),
+    };
+  }),
 ];
 
 export const EFFECT_BY_ID: Record<string, Effect> = Object.fromEntries(

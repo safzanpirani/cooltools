@@ -1,545 +1,473 @@
-import type { Effect, EffectResources, PipelineNode } from "../effects/types";
+// Turns a pipeline into as few GPU passes as possible and runs them.
+import type { Effect, EffectResources, PipelineNode, ParamValue } from "../effects/types";
 import { EFFECT_BY_ID } from "../effects/list";
+import { BLIT, COMPARE, customShader, INTAKE, MASK_MIX, mergedShader, type StageCode } from "./glsl";
+import { Gpu, type Prog, type Target } from "./gpu";
+import { createPrep, needsInput, type Prep, type Stir } from "./preps";
+import { SCENES, type SceneId } from "./scenes";
 
-const VERT = `#version 300 es
-in vec2 aPos;
-out vec2 vTexCoord;
-void main(){
-  vTexCoord = aPos * 0.5 + 0.5;
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}`;
-
-const PASSTHROUGH = `#version 300 es
-precision highp float;
-in vec2 vTexCoord;
-out vec4 outColor;
-uniform sampler2D uTexture;
-void main(){ outColor = texture(uTexture, vTexCoord); }`;
-
-// split-wipe: original left of uSplit, effected right, thin divider line
-const COMPARE = `#version 300 es
-precision highp float;
-in vec2 vTexCoord;
-out vec4 outColor;
-uniform sampler2D uTexture;
-uniform sampler2D uOriginal;
-uniform float uSplit;
-uniform vec2 uResolution;
-void main(){
-  vec4 c = vTexCoord.x < uSplit
-    ? texture(uOriginal, vTexCoord)
-    : texture(uTexture, vTexCoord);
-  float line = 1.0 - smoothstep(0.0, 1.5 / uResolution.x, abs(vTexCoord.x - uSplit));
-  outColor = mix(c, vec4(1.0), line * 0.8);
-}`;
-
-// blends node input (uOriginal) with node output (uTexture) by a mask
-const MASK_MIX = `#version 300 es
-precision highp float;
-in vec2 vTexCoord;
-out vec4 outColor;
-uniform sampler2D uTexture;
-uniform sampler2D uOriginal;
-uniform vec2 uResolution;
-uniform float uMaskType, uCx, uCy, uSize, uFeather, uAngle, uInvert;
-void main(){
-  vec2 uv = vTexCoord;
-  float f = max(uFeather, 0.001);
-  float m;
-  if (uMaskType < 1.5) {
-    vec2 p = uv - vec2(uCx, 1.0 - uCy);
-    p.x *= uResolution.x / uResolution.y;
-    m = 1.0 - smoothstep(uSize - f, uSize + f, length(p));
-  } else {
-    float a = radians(uAngle);
-    float d = dot(uv - vec2(uCx, 1.0 - uCy), vec2(cos(a), sin(a)));
-    m = 1.0 - smoothstep(-f, f, d);
-  }
-  if (uInvert > 0.5) m = 1.0 - m;
-  outColor = mix(texture(uOriginal, uv), texture(uTexture, uv), m);
-}`;
-
-// shared helpers available to every effect's GLSL
-const PRELUDE = `
-const vec3 LW = vec3(0.299, 0.587, 0.114);
-float luma(vec3 c){ return dot(c, LW); }
-float lumAt(vec2 uv){ return luma(texture(uTexture, uv).rgb); }
-float hash11(float n){ return fract(sin(n*78.233)*43758.5453); }
-float hash21(vec2 p){
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-mat2 rot(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
-`;
-
-function passBodies(effect: Effect, code?: string): string[] {
-  if (code !== undefined) return [code];
-  return effect.passes ?? [effect.glsl!];
+export interface SceneState {
+  id: SceneId;
+  // where the scene looks, -1..1
+  look: readonly [number, number];
+  // 0 open .. 1 shut, and 0..1 loudness
+  blink: number;
+  level: number;
 }
 
-function hashStr(s: string): string {
+export interface Frame {
+  pipeline: PipelineNode[];
+  time: number;
+  dt: number;
+  w: number;
+  h: number;
+  // pixel units in effects refer to this size, whatever the output size is
+  virtual: readonly [number, number];
+  target: Target | null;
+  split: number | null;
+  scene: SceneState | null;
+  step: boolean;
+  still: boolean;
+  thumb?: boolean;
+  // state key for simulations: the stage and the previews never share one
+  scope: string;
+  // block until every shader is compiled (exports)
+  wait?: boolean;
+  stirs?: readonly Stir[];
+}
+
+interface Stage extends StageCode {
+  node: PipelineNode;
+  pass: number;
+  custom: boolean;
+  scale: number;
+}
+interface Group {
+  key: string;
+  stages: Stage[];
+  // mask that needs the picture from before a multi-pass node
+  mixMask: PipelineNode | null;
+  startsNode: boolean;
+}
+
+const MAX_MERGED = 8;
+const MAX_READS = 10;
+
+function hash(s: string): string {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
+  return (h >>> 0).toString(36) + s.length.toString(36);
 }
 
-// compile errors for custom shader bodies, keyed by code hash
+// compile errors for custom shader bodies, keyed by the code itself
 const shaderErrors = new Map<string, string>();
-export function getShaderError(code: string): string | null {
-  return shaderErrors.get(hashStr(code)) ?? null;
+const errorListeners = new Set<() => void>();
+export const getShaderError = (code: string): string | null => shaderErrors.get(code) ?? null;
+export const onShaderErrors = (f: () => void) => {
+  errorListeners.add(f);
+  return () => {
+    errorListeners.delete(f);
+  };
+};
+
+const colors = new Map<string, readonly [number, number, number]>();
+function rgb(hex: string): readonly [number, number, number] {
+  let c = colors.get(hex);
+  if (!c) {
+    let h = hex.replace("#", "");
+    if (h.length === 3) h = h.replace(/./g, "$&$&");
+    const n = parseInt(h, 16);
+    c = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    if (colors.size > 500) colors.clear();
+    colors.set(hex, c);
+  }
+  return c;
 }
 
-function buildFrag(effect: Effect, body: string): string {
-  const decls = effect.controls
-    .map((c) =>
-      c.type === "color"
-        ? `uniform vec3 ${c.uniform};`
-        : `uniform float ${c.uniform};`,
-    )
-    .join("\n");
-  return `#version 300 es
-precision highp float;
-in vec2 vTexCoord;
-out vec4 outColor;
-uniform sampler2D uTexture;
-uniform vec2 uResolution;
-uniform float uTime;
-${decls}
-${PRELUDE}
-${body}
-void main(){ outColor = vec4(effect(vTexCoord), 1.0); }`;
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace("#", "");
-  const n = parseInt(
-    h.length === 3
-      ? h
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : h,
-    16,
-  );
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
-
-interface Program {
-  prog: WebGLProgram;
-  locs: Map<string, WebGLUniformLocation | null>;
-  resources: EffectResources | null;
-}
-
-// current renderer instance, so UI code (e.g. PNG export) can force a
-// synchronous re-render — the canvas is created without preserveDrawingBuffer
-let current: Renderer | null = null;
-export function getCurrentRenderer(): Renderer | null {
-  return current;
-}
-export function setCurrentRenderer(r: Renderer | null) {
-  current = r;
-}
+const isMasked = (n: PipelineNode) => n.mask !== undefined && n.mask.type > 0;
+const PASSTHROUGH = "vec3 effect(vec2 uv){ return texture(uTexture, uv).rgb; }";
 
 export class Renderer {
+  readonly gpu: Gpu;
+  readonly maxSize: number;
   private gl: WebGL2RenderingContext;
-  private vao: WebGLVertexArrayObject;
-  private quadBuffer: WebGLBuffer;
-  private programs = new Map<string, Program>();
-  private codeProgramKeys = new Set<string>();
-  private passthrough: Program;
-  private comparer: Program;
-  private masker: Program;
-  private srcTex: WebGLTexture | null = null;
-  private fbos: [WebGLFramebuffer, WebGLFramebuffer] | null = null;
-  private texs: [WebGLTexture, WebGLTexture] | null = null;
-  // snapshot of a node's input while its passes run, for mask compositing
-  private maskFbo: WebGLFramebuffer | null = null;
-  private maskTex: WebGLTexture | null = null;
-  // half-float intermediates avoid 8-bit quantization between chained passes
-  private halfFloat: boolean;
-  private lastFrame: { pipeline: PipelineNode[]; time: number } | null = null;
-  private disposed = false;
-  width = 0;
-  height = 0;
+  private src: WebGLTexture | null = null;
+  private srcSize: [number, number] = [0, 0];
+  private srcMips = false;
+  private srcVersion = 0;
+  mirror = false;
+  private intake: { target: Target; version: number } | null = null;
+  private preps = new Map<string, { prep: Prep; frame: number }>();
+  private resources = new Map<string, EffectResources>();
+  private plans = new Map<string, Group[]>();
+  private frame = 0;
+  // passes drawn by the last full frame, for the tests
+  passes = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl2", {
-      premultipliedAlpha: false,
+      alpha: false,
       antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: "high-performance",
     });
     if (!gl) throw new Error("WebGL2 not supported");
     this.gl = gl;
-    this.halfFloat = !!gl.getExtension("EXT_color_buffer_float");
-
-    // fullscreen quad
-    this.quadBuffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
-      gl.STATIC_DRAW,
-    );
-    this.vao = gl.createVertexArray()!;
-    gl.bindVertexArray(this.vao);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
-
-    this.passthrough = this.compile(PASSTHROUGH, null);
-    this.comparer = this.compile(COMPARE, null);
-    this.masker = this.compile(MASK_MIX, null);
+    this.gpu = new Gpu(gl);
+    this.maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   }
 
-  private compileShader(type: number, src: string): WebGLShader {
+  // ---- source ----
+
+  setSource(img: TexImageSource, w: number, h: number, still: boolean) {
     const gl = this.gl;
-    const sh = gl.createShader(type)!;
-    gl.shaderSource(sh, src);
-    gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-      const log = gl.getShaderInfoLog(sh);
-      gl.deleteShader(sh);
-      throw new Error("shader compile failed: " + log + "\n" + src);
+    if (this.src) gl.deleteTexture(this.src);
+    this.src = this.gpu.createTexture(gl.LINEAR);
+    this.srcSize = [w, h];
+    this.srcMips = false;
+    this.upload(img);
+    if (still) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.srcMips = true;
     }
-    return sh;
   }
 
-  private compile(frag: string, effect: Effect | null): Program {
+  // next frame of a video or camera
+  upload(img: TexImageSource) {
     const gl = this.gl;
-    const vs = this.compileShader(gl.VERTEX_SHADER, VERT);
-    let fs: WebGLShader | null = null;
-    let prog: WebGLProgram | null = null;
-    try {
-      fs = this.compileShader(gl.FRAGMENT_SHADER, frag);
-      prog = gl.createProgram()!;
-      gl.attachShader(prog, vs);
-      gl.attachShader(prog, fs);
-      gl.bindAttribLocation(prog, 0, "aPos");
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-        throw new Error("link failed: " + gl.getProgramInfoLog(prog));
-      }
-      const resources = effect?.resources ? effect.resources(gl) : null;
-      return { prog, locs: new Map(), resources };
-    } catch (error) {
-      if (prog) gl.deleteProgram(prog);
-      throw error;
-    } finally {
-      gl.deleteShader(vs);
-      if (fs) gl.deleteShader(fs);
+    if (!this.src) return;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.src);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    this.srcVersion++;
+  }
+
+  clearSource() {
+    if (this.src) this.gl.deleteTexture(this.src);
+    this.src = null;
+    this.srcVersion++;
+  }
+
+  private drawIntake(target: Target, f: Frame): boolean {
+    const gpu = this.gpu;
+    if (f.scene) {
+      const s = f.scene;
+      const p = gpu.program(`scene.${s.id}`, SCENES[s.id], f.wait);
+      if (!p.ready) return false;
+      if (p.error) throw new Error(p.error);
+      gpu.bind(p, target);
+      gpu.set(p, "uResolution", [target.w, target.h]);
+      gpu.set(p, "uTime", f.time);
+      gpu.set(p, "uLook", s.look);
+      gpu.set(p, "uBlink", s.blink);
+      gpu.set(p, "uLevel", s.level);
+      gpu.draw();
+      return true;
     }
+    const p = gpu.program("intake", INTAKE, true);
+    const [sw, sh] = this.srcSize;
+    // cover-crop only matters for previews, whose shape differs from the source
+    const want = target.w / target.h, have = sw / sh;
+    const rw = f.thumb && have > want ? want / have : 1;
+    const rh = f.thumb && have < want ? have / want : 1;
+    gpu.bind(p, target);
+    gpu.tex(p, "uTexture", this.src!, 0);
+    gpu.set(p, "uRect", [(1 - rw) / 2, (1 - rh) / 2, rw, rh]);
+    gpu.set(p, "uLod", this.srcMips ? Math.max(0, Math.log2((sh * rh) / target.h)) : 0);
+    gpu.set(p, "uMirror", this.mirror ? 1 : 0);
+    gpu.draw();
+    return true;
   }
 
-  private programKey(effect: Effect, passIdx: number, code?: string): string {
-    return code !== undefined
-      ? `${effect.id}@${hashStr(code)}#${passIdx}`
-      : `${effect.id}#${passIdx}`;
+  // ---- planning ----
+
+  private stagesOf(node: PipelineNode, scaleHint: number): Stage[] {
+    const effect = EFFECT_BY_ID[node.effectId];
+    const custom = node.code !== undefined;
+    const bodies = custom ? [node.code!] : (effect.passes ?? [effect.glsl!]);
+    return bodies.map((body, pass) => ({
+      node,
+      effect,
+      body,
+      pass,
+      custom,
+      masked: isMasked(node) && bodies.length === 1,
+      scale: bodies.length > 1 ? scaleHint : 1,
+    }));
   }
 
-  private deleteProgram(program: Program) {
-    for (const texture of program.resources?.textures ?? []) {
-      this.gl.deleteTexture(texture.texture);
+  // blur far wider than a pixel looks the same from fewer pixels
+  private blurScale(node: PipelineNode, f: Frame): number {
+    if (node.effectId !== "blur") return 1;
+    const sigma = (Number(node.params.uRadius) / 2) * (Math.max(f.w, f.h) / Math.max(f.virtual[0], f.virtual[1]));
+    return sigma >= 12 ? 0.25 : sigma >= 5 ? 0.5 : 1;
+  }
+
+  private plan(active: PipelineNode[], f: Frame, merge: boolean): Group[] {
+    let key = merge ? "m" : "s";
+    for (const n of active) {
+      key += `|${n.effectId}${isMasked(n) ? "~" : ""}${n.code !== undefined ? `@${hash(n.code)}` : ""}${n.effectId === "blur" ? this.blurScale(n, f) : ""}`;
     }
-    this.gl.deleteProgram(program.prog);
-  }
-
-  private programFor(effect: Effect, passIdx: number, code?: string): Program {
-    const key = this.programKey(effect, passIdx, code);
-    let p = this.programs.get(key);
-    if (!p) {
-      const body = passBodies(effect, code)[passIdx];
-      if (code !== undefined) {
-        // custom bodies come from user input: fall back to passthrough on
-        // compile failure and surface the error instead of killing the loop
-        try {
-          p = this.compile(buildFrag(effect, body), null);
-          shaderErrors.delete(hashStr(code));
-        } catch (e) {
-          shaderErrors.set(hashStr(code), String(e).split("\n")[0]);
-          p = this.compile(
-            buildFrag(effect, `vec3 effect(vec2 uv){ return texture(uTexture, uv).rgb; }`),
-            null,
-          );
+    const known = this.plans.get(key);
+    if (known) {
+      // same shape, new params: point the stages at the current nodes
+      let i = -1;
+      for (const g of known) {
+        for (const s of g.stages) {
+          if (s.pass === 0) i++;
+          s.node = active[i];
         }
-      } else {
-        // one-time resources are owned by pass 0
-        p = this.compile(buildFrag(effect, body), passIdx === 0 ? effect : null);
+        if (g.mixMask) g.mixMask = active[i];
       }
-      this.programs.set(key, p);
-      if (code !== undefined) this.codeProgramKeys.add(key);
+      return known;
+    }
+    const groups: Group[] = [];
+    let open: { group: Group; reads: number } | null = null;
+    const start = (stage: Stage) => {
+      const group: Group = { key: "", stages: [stage], mixMask: null, startsNode: stage.pass === 0 };
+      groups.push(group);
+      return { group, reads: stage.effect.taps ?? 99 };
+    };
+    for (const node of active) {
+      const stages = this.stagesOf(node, this.blurScale(node, f));
+      for (const stage of stages) {
+        const taps = stage.effect.taps ?? 99;
+        const alone = stage.custom || stage.scale < 1 || (stage.effect.prep !== undefined && needsInput(stage.effect.prep));
+        const reads: number = open ? open.reads * (taps + (stage.masked ? 1 : 0)) : 0;
+        const fits =
+          merge &&
+          open !== null &&
+          !alone &&
+          open.group.stages.length < MAX_MERGED &&
+          // one read keeps the cost of everything before it unchanged
+          (taps === 1 && !stage.masked ? true : reads <= MAX_READS) &&
+          !open.group.stages[0].custom &&
+          open.group.stages[0].scale === 1 &&
+          open.group.mixMask === null;
+        if (fits) {
+          open!.group.stages.push(stage);
+          open!.reads = reads;
+        } else open = start(stage);
+      }
+      if (stages.length > 1 && isMasked(node)) open!.group.mixMask = node;
+    }
+    for (const g of groups) {
+      g.key = g.stages.map((s) => `${s.node.effectId}.${s.pass}${s.masked ? "~" : ""}${s.custom ? `@${hash(s.body)}` : ""}`).join("+");
+    }
+    if (this.plans.size > 80) this.plans.clear();
+    this.plans.set(key, groups);
+    return groups;
+  }
+
+  private programFor(g: Group, wait: boolean): Prog {
+    const s = g.stages[0];
+    if (!s.custom) return this.gpu.program(g.key, () => mergedShader(g.stages), wait);
+    const p = this.gpu.program(g.key, () => customShader(s), wait);
+    if (!p.ready) return p;
+    // user code: a compile error shows the picture unchanged and is reported
+    const before = shaderErrors.get(s.body);
+    if (p.error) {
+      const line = p.error.split("\n").find((l) => l.includes("ERROR")) ?? p.error.split("\n")[0];
+      if (before !== line) {
+        shaderErrors.set(s.body, line);
+        errorListeners.forEach((f) => f());
+      }
+      return this.gpu.program(g.key + "!", () => customShader({ ...s, body: PASSTHROUGH }), true);
+    }
+    if (before !== undefined) {
+      shaderErrors.delete(s.body);
+      errorListeners.forEach((f) => f());
     }
     return p;
   }
 
-  private releaseUnusedCodePrograms(active: PipelineNode[]) {
-    const retained = new Set<string>();
-    for (const node of active) {
-      if (node.code === undefined) continue;
-      const effect = EFFECT_BY_ID[node.effectId];
-      const passCount = passBodies(effect, node.code).length;
-      for (let passIdx = 0; passIdx < passCount; passIdx++) {
-        retained.add(this.programKey(effect, passIdx, node.code));
+  private programs(groups: Group[], wait: boolean): Prog[] | null {
+    const out = groups.map((g) => this.programFor(g, wait));
+    return out.every((p) => p.ready) ? out : null;
+  }
+
+  // ---- drawing ----
+
+  private feed(p: Prog, g: Group, f: Frame, scope: string) {
+    const gpu = this.gpu;
+    gpu.set(p, "uResolution", f.virtual);
+    gpu.set(p, "uTime", f.time);
+    let unit = 1;
+    g.stages.forEach((s, i) => {
+      const tail = s.custom ? "" : `_${i}`;
+      for (const c of s.effect.controls) {
+        const v: ParamValue | undefined = s.node.params[c.uniform];
+        if (c.type === "color") gpu.set(p, c.uniform + tail, rgb(typeof v === "string" ? v : c.default));
+        else gpu.set(p, c.uniform + tail, typeof v === "number" ? v : 0);
       }
+      if (s.masked) {
+        const m = s.node.mask!;
+        gpu.set(p, "uMaskA" + tail, [m.cx, m.cy, m.size, m.feather]);
+        gpu.set(p, "uMaskB" + tail, [m.type, m.angle, m.invert]);
+      }
+      if (s.effect.resources) {
+        let r = this.resources.get(s.effect.id);
+        if (!r) this.resources.set(s.effect.id, (r = s.effect.resources(this.gl)));
+        for (const t of r.textures ?? []) gpu.tex(p, t.uniform + tail, t.texture, unit++);
+        for (const u of r.uniforms ?? []) gpu.set(p, u.name + tail, u.value);
+      }
+      if (s.effect.prep) {
+        const t = this.preps.get(scope + s.node.uid)?.prep.textures ?? {};
+        for (const name in t) gpu.tex(p, name + tail, t[name], unit++);
+      }
+    });
+  }
+
+  private prepare(g: Group, input: Target, original: Target, f: Frame) {
+    for (const s of g.stages) {
+      if (!s.effect.prep) continue;
+      const id = f.scope + s.node.uid;
+      let entry = this.preps.get(id);
+      if (!entry) this.preps.set(id, (entry = { prep: createPrep(s.effect.prep), frame: 0 }));
+      entry.frame = this.frame;
+      entry.prep.run({
+        gpu: this.gpu,
+        node: s.node,
+        input,
+        source: original.tex,
+        virtual: f.virtual,
+        time: f.time,
+        dt: f.dt,
+        step: f.step,
+        still: f.still,
+        thumb: f.thumb === true,
+        stirs: f.stirs ?? [],
+      });
     }
-    for (const key of this.codeProgramKeys) {
-      if (retained.has(key)) continue;
-      const program = this.programs.get(key);
-      if (program) this.deleteProgram(program);
-      this.programs.delete(key);
-      this.codeProgramKeys.delete(key);
+  }
+
+  // Longest time (ms) any active simulation keeps moving without new input.
+  settleTime(pipeline: PipelineNode[], scope: string): number {
+    let ms = 0;
+    for (const n of pipeline) {
+      if (!n.enabled) continue;
+      ms = Math.max(ms, this.preps.get(scope + n.uid)?.prep.settle ?? (EFFECT_BY_ID[n.effectId]?.prep ? 200 : 0));
     }
+    return ms;
   }
 
-  private loc(p: Program, name: string): WebGLUniformLocation | null {
-    if (!p.locs.has(name)) p.locs.set(name, this.gl.getUniformLocation(p.prog, name));
-    return p.locs.get(name)!;
-  }
-
-  private makeTex(): WebGLTexture {
-    const gl = this.gl;
-    const t = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    return t;
-  }
-
-  private uploadSrc(img: TexImageSource) {
-    const gl = this.gl;
-    if (!this.srcTex) this.srcTex = this.makeTex();
-    gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  }
-
-  private allocateTargets(w: number, h: number) {
-    const gl = this.gl;
-    if (!this.fbos) {
-      this.fbos = [gl.createFramebuffer()!, gl.createFramebuffer()!];
-      this.texs = [this.makeTex(), this.makeTex()];
-      this.maskFbo = gl.createFramebuffer();
-      this.maskTex = this.makeTex();
+  // Draws one frame. False means a shader is still compiling and nothing was
+  // drawn, so the last frame stays up; ask again on the next tick.
+  render(f: Frame): boolean {
+    const gpu = this.gpu;
+    if (!f.scene && !this.src) return false;
+    this.frame++;
+    const active = f.pipeline.filter((n) => n.enabled && EFFECT_BY_ID[n.effectId]);
+    const wait = f.wait === true;
+    let groups = this.plan(active, f, true);
+    let progs = this.programs(groups, wait);
+    if (!progs) {
+      // the merged shader is still compiling: run the effects one by one
+      groups = this.plan(active, f, false);
+      progs = this.programs(groups, false);
+      if (!progs) return false;
     }
-    const attach = (fbo: WebGLFramebuffer, tex: WebGLTexture) => {
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        this.halfFloat ? gl.RGBA16F : gl.RGBA,
-        w,
-        h,
-        0,
-        gl.RGBA,
-        this.halfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
-        null,
-      );
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+    // the source at output size, kept while nothing about it changes
+    let picture: Target;
+    const main = f.scope === "stage" && f.scene === null && f.target === null;
+    if (main && this.intake && this.intake.version === this.srcVersion && this.intake.target.w === f.w && this.intake.target.h === f.h) {
+      picture = this.intake.target;
+    } else {
+      if (main && this.intake) gpu.give(this.intake.target);
+      if (main) this.intake = null;
+      picture = gpu.take(f.w, f.h, "rgba8");
+      if (!this.drawIntake(picture, f)) {
+        gpu.give(picture);
+        return false;
+      }
+      if (main) this.intake = { target: picture, version: this.srcVersion };
+    }
+
+    let passes = 0;
+    let read = picture;
+    let before: Target | null = null;
+    const drop = (t: Target | null) => {
+      if (t && t !== picture && t !== before) gpu.give(t);
     };
-    for (let i = 0; i < 2; i++) attach(this.fbos![i], this.texs![i]);
-    attach(this.maskFbo!, this.maskTex!);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-
-  setSource(img: TexImageSource, w: number, h: number) {
-    if (w !== this.width || h !== this.height) {
-      this.width = w;
-      this.height = h;
-      this.gl.canvas.width = w;
-      this.gl.canvas.height = h;
-      this.allocateTargets(w, h);
-    }
-    this.uploadSrc(img);
-  }
-
-  // re-upload only the source texture (per-frame webcam), dims unchanged
-  updateSource(img: TexImageSource) {
-    this.uploadSrc(img);
-  }
-
-  private pass(
-    node: PipelineNode,
-    passIdx: number,
-    readTex: WebGLTexture,
-    target: WebGLFramebuffer | null,
-    time: number,
-  ) {
-    const gl = this.gl;
-    const effect = EFFECT_BY_ID[node.effectId];
-    const p = this.programFor(effect, passIdx, node.code);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, this.width, this.height);
-    gl.useProgram(p.prog);
-    gl.bindVertexArray(this.vao);
-
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, readTex);
-    gl.uniform1i(this.loc(p, "uTexture"), 0);
-    gl.uniform2f(this.loc(p, "uResolution"), this.width, this.height);
-    gl.uniform1f(this.loc(p, "uTime"), time);
-
-    for (const c of effect.controls) {
-      const v = node.params[c.uniform];
-      if (c.type === "color") {
-        const [r, g, b] = hexToRgb(typeof v === "string" ? v : c.default);
-        gl.uniform3f(this.loc(p, c.uniform), r, g, b);
-      } else {
-        gl.uniform1f(this.loc(p, c.uniform), typeof v === "number" ? v : 0);
+    const wipe = f.split !== null;
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      if (g.startsNode && (g.mixMask || groups[i + 1]?.mixMask === g.stages[0].node)) before = read;
+      this.prepare(g, read, picture, f);
+      const last = i === groups.length - 1 && !wipe && !g.mixMask;
+      const scale = g.stages[0].scale;
+      const out = last ? f.target : gpu.take(f.w * scale, f.h * scale);
+      const p = progs[i];
+      gpu.bind(p, out, out?.w ?? f.w, out?.h ?? f.h);
+      gpu.set(p, "uFlip", last && f.target ? 1 : 0);
+      gpu.tex(p, "uTexture", read.tex, 0);
+      this.feed(p, g, f, f.scope);
+      gpu.draw();
+      passes++;
+      if (last) {
+        drop(read);
+        read = picture;
+        break;
+      }
+      drop(read);
+      read = out!;
+      if (g.mixMask) {
+        const m = g.mixMask.mask!;
+        const mixed = gpu.take(f.w, f.h);
+        gpu.run("mask", MASK_MIX, mixed, { uTexture: read.tex, uOriginal: before!.tex }, {
+          uResolution: f.virtual,
+          uMaskA: [m.cx, m.cy, m.size, m.feather],
+          uMaskB: [m.type, m.angle, m.invert],
+        });
+        passes++;
+        drop(read);
+        const old = before;
+        before = null;
+        drop(old);
+        read = mixed;
       }
     }
-
-    if (p.resources) {
-      let unit = 1;
-      for (const t of p.resources.textures ?? []) {
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, t.texture);
-        gl.uniform1i(this.loc(p, t.uniform), unit);
-        unit++;
+    if (wipe || groups.length === 0 || read !== picture) {
+      const p = wipe ? gpu.program("compare", COMPARE, true) : gpu.program("blit", BLIT, true);
+      gpu.bind(p, f.target, f.w, f.h);
+      gpu.set(p, "uFlip", f.target ? 1 : 0);
+      gpu.tex(p, "uTexture", read.tex, 0);
+      if (wipe) {
+        gpu.tex(p, "uOriginal", picture.tex, 1);
+        gpu.set(p, "uSplit", f.split!);
       }
-      for (const u of p.resources.uniforms ?? []) {
-        gl.uniform1f(this.loc(p, u.name), u.value);
-      }
+      gpu.draw();
+      passes++;
+      drop(read);
     }
-
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }
-
-  private blit(tex: WebGLTexture, target: WebGLFramebuffer | null = null) {
-    const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, this.width, this.height);
-    gl.useProgram(this.passthrough.prog);
-    gl.bindVertexArray(this.vao);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.uniform1i(this.loc(this.passthrough, "uTexture"), 0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }
-
-  // mix node input (maskTex) with node output (read) by the node's mask
-  private maskPass(node: PipelineNode, read: WebGLTexture, target: WebGLFramebuffer) {
-    const gl = this.gl;
-    const p = this.masker;
-    const m = node.mask!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, this.width, this.height);
-    gl.useProgram(p.prog);
-    gl.bindVertexArray(this.vao);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, read);
-    gl.uniform1i(this.loc(p, "uTexture"), 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.maskTex!);
-    gl.uniform1i(this.loc(p, "uOriginal"), 1);
-    gl.uniform2f(this.loc(p, "uResolution"), this.width, this.height);
-    gl.uniform1f(this.loc(p, "uMaskType"), m.type);
-    gl.uniform1f(this.loc(p, "uCx"), m.cx);
-    gl.uniform1f(this.loc(p, "uCy"), m.cy);
-    gl.uniform1f(this.loc(p, "uSize"), m.size);
-    gl.uniform1f(this.loc(p, "uFeather"), m.feather);
-    gl.uniform1f(this.loc(p, "uAngle"), m.angle);
-    gl.uniform1f(this.loc(p, "uInvert"), m.invert);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }
-
-  private comparePass(result: WebGLTexture, split: number) {
-    const gl = this.gl;
-    const p = this.comparer;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.width, this.height);
-    gl.useProgram(p.prog);
-    gl.bindVertexArray(this.vao);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, result);
-    gl.uniform1i(this.loc(p, "uTexture"), 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.srcTex!);
-    gl.uniform1i(this.loc(p, "uOriginal"), 1);
-    gl.uniform1f(this.loc(p, "uSplit"), split);
-    gl.uniform2f(this.loc(p, "uResolution"), this.width, this.height);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }
-
-  render(pipeline: PipelineNode[], time: number, split: number | null = null) {
-    if (this.disposed || !this.srcTex) return;
-    this.lastFrame = { pipeline, time };
-    const active = pipeline.filter((n) => n.enabled && EFFECT_BY_ID[n.effectId]);
-    this.releaseUnusedCodePrograms(active);
-    if (active.length === 0) {
-      if (split !== null) this.comparePass(this.srcTex, split);
-      else this.blit(this.srcTex);
-      return;
-    }
-    // run the whole chain through the ping-pong targets, then present
-    let read: WebGLTexture = this.srcTex;
-    let w = 0;
-    for (const node of active) {
-      const masked = node.mask !== undefined && node.mask.type > 0;
-      if (masked) this.blit(read, this.maskFbo);
-      const bodies = passBodies(EFFECT_BY_ID[node.effectId], node.code);
-      for (let passIdx = 0; passIdx < bodies.length; passIdx++) {
-        this.pass(node, passIdx, read, this.fbos![w], time);
-        read = this.texs![w];
-        w = 1 - w;
-      }
-      if (masked) {
-        this.maskPass(node, read, this.fbos![w]);
-        read = this.texs![w];
-        w = 1 - w;
-      }
-    }
-    if (split !== null) this.comparePass(read, split);
-    else this.blit(read);
-  }
-
-  // Redraw the exact effective frame most recently presented. Captures call
-  // this synchronously because the canvas does not preserve its draw buffer.
-  redrawLastFrame(): boolean {
-    if (this.disposed || !this.lastFrame) return false;
-    this.render(this.lastFrame.pipeline, this.lastFrame.time, null);
+    if (!main) gpu.give(picture);
+    if (f.scope === "stage") this.passes = passes;
     return true;
   }
 
+  // Free state of nodes that have not been drawn for a while.
+  sweep(keep: (id: string) => boolean) {
+    for (const [id, { prep }] of this.preps) {
+      if (keep(id)) continue;
+      prep.dispose(this.gpu);
+      this.preps.delete(id);
+    }
+    this.gpu.trim(12);
+  }
+
   dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    const gl = this.gl;
-    const deletedTextures = new Set<WebGLTexture>();
-    const deleteProgram = (program: Program) => {
-      for (const resource of program.resources?.textures ?? []) {
-        if (!deletedTextures.has(resource.texture)) {
-          gl.deleteTexture(resource.texture);
-          deletedTextures.add(resource.texture);
-        }
-      }
-      gl.deleteProgram(program.prog);
-    };
-    for (const program of this.programs.values()) deleteProgram(program);
-    deleteProgram(this.passthrough);
-    deleteProgram(this.comparer);
-    deleteProgram(this.masker);
-    for (const texture of [this.srcTex, ...(this.texs ?? []), this.maskTex]) {
-      if (texture && !deletedTextures.has(texture)) {
-        gl.deleteTexture(texture);
-        deletedTextures.add(texture);
-      }
-    }
-    for (const fbo of [...(this.fbos ?? []), this.maskFbo]) {
-      if (fbo) gl.deleteFramebuffer(fbo);
-    }
-    gl.deleteVertexArray(this.vao);
-    gl.deleteBuffer(this.quadBuffer);
-    this.programs.clear();
-    this.codeProgramKeys.clear();
-    this.lastFrame = null;
-    this.srcTex = null;
-    this.fbos = null;
-    this.texs = null;
-    this.maskFbo = null;
-    this.maskTex = null;
+    for (const { prep } of this.preps.values()) prep.dispose(this.gpu);
+    this.preps.clear();
+    for (const r of this.resources.values()) for (const t of r.textures ?? []) this.gl.deleteTexture(t.texture);
+    this.resources.clear();
+    if (this.src) this.gl.deleteTexture(this.src);
+    this.src = null;
+    this.gpu.dispose();
   }
 }
+
+export type { Effect };

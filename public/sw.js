@@ -1,5 +1,5 @@
 // network-first for navigation, cache-first for hashed build assets
-const CACHE = "cooltools-v2";
+const CACHE = "cooltools-v3";
 
 function buildAssets(html) {
   const assets = new Set();
