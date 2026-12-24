@@ -9,7 +9,7 @@ export function buildGlyphAtlas(gl: WebGL2RenderingContext): {
   count: number;
 } {
   const ramp = ASCII_RAMP;
-  const cell = 16;
+  const cell = 40;
   const cv = document.createElement("canvas");
   cv.width = cell * ramp.length;
   cv.height = cell;
@@ -17,11 +17,17 @@ export function buildGlyphAtlas(gl: WebGL2RenderingContext): {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = "#fff";
-  ctx.font = `${cell - 2}px "JetBrains Mono", ui-monospace, monospace`;
+  // bold and widened: cells are square, and thin letters leave them dark
+  ctx.font = `700 ${cell - 2}px ui-monospace, Menlo, Consolas, monospace`;
+  const widen = Math.min(1.7, (cell - 3) / ctx.measureText("@").width);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (let i = 0; i < ramp.length; i++) {
-    ctx.fillText(ramp[i], i * cell + cell / 2, cell / 2 + 1);
+    ctx.save();
+    ctx.translate(i * cell + cell / 2, cell / 2 + 2);
+    ctx.scale(widen, 1);
+    ctx.fillText(ramp[i], 0, 0);
+    ctx.restore();
   }
 
   const tex = gl.createTexture()!;

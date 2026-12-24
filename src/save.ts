@@ -130,7 +130,9 @@ export function recordVideo(): Recording {
 
 const EXTENSION: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "video/mp4": "mp4", "video/webm": "webm" };
 
-// Phones get the share sheet, which offers the photo library; the rest a file.
+// Only on an iPhone or iPad does the way to the photo library lead through the
+// share sheet; everywhere else a download is what "save" means.
+const viaSheet = () => navigator.maxTouchPoints > 1 && navigator.vendor.startsWith("Apple") && navigator.canShare !== undefined;
 export async function deliver(blob: Blob) {
   const { source, look } = useStore.getState();
   const base = [source?.name.replace(/\.[^.]+$/, ""), look && look !== "Original" ? look : null]
@@ -139,7 +141,7 @@ export async function deliver(blob: Blob) {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-");
   const name = `${base || "cool"}.${EXTENSION[blob.type] ?? "bin"}`;
-  if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
+  if (viaSheet()) {
     const files = [new File([blob], name, { type: blob.type })];
     if (navigator.canShare({ files })) {
       try {

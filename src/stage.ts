@@ -68,6 +68,8 @@ class Stage {
   private clock = 0;
   private touched = 0;
   private changed = 0;
+  // last time the stack got other effects
+  private restacked = 0;
   private stirs: Stir[] = [];
   private look: [number, number] = [0, 0];
   private aim: [number, number] = [0, 0];
@@ -134,6 +136,7 @@ class Stage {
           if (p.pipeline.some((n) => !live.has(`stage${n.uid}`))) {
             // another stack has another cost: measure it afresh
             this.samples = [];
+            this.restacked = performance.now();
             this.renderer?.sweep((id) => !id.startsWith("stage") || live.has(id));
             // freed after a moment, so quick browsing reuses them instead
             this.trimAt = performance.now() + 700;
@@ -615,7 +618,7 @@ class Stage {
       }
     }
     // never beside a look change, which may be compiling its own shader
-    if (now - this.touched < 500 && this.frames > 60) return true;
+    if (now - this.restacked < 500) return true;
     this.thumbAt = now;
     // left to right; asking for the next three starts their shaders together
     if (waiting.length > 1) {
