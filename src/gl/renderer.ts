@@ -54,6 +54,7 @@ interface Group {
 // the drawn scenes are soft; more pixels than this only cost time
 const MAX_SCENE_LONG = 1600;
 const MAX_MERGED = 8;
+const VIRTUAL = 1600;
 const MAX_READS = 10;
 
 function hash(s: string): string {
@@ -295,6 +296,12 @@ export class Renderer {
   private programs(groups: Group[], wait: boolean): Prog[] | null {
     const out = groups.map((g) => this.programFor(g, wait));
     return out.every((p) => p.ready) ? out : null;
+  }
+
+  // Start compiling what a stack needs, without drawing it.
+  warm(pipeline: PipelineNode[]) {
+    const f = { w: VIRTUAL, h: VIRTUAL, virtual: [VIRTUAL, VIRTUAL] } as unknown as Frame;
+    this.programs(this.plan(pipeline.filter((n) => n.enabled), f, true), false);
   }
 
   // ---- drawing ----

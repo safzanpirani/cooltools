@@ -14,6 +14,9 @@ import { onPixelsReady } from "./wasm/pixels";
 const VIRTUAL_LONG = 1600;
 const MAX_LIVE_LONG = 2560;
 const THUMB = { w: 216, h: 162 };
+// Ready-made previews of every look on the opening picture, side by side in
+// strip order. Rebuild them with scripts/make-stills.js after changing a look.
+export const STILLS = { scene: "eye", url: "/looks-eye.webp" } as const;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
 interface Thumb {
@@ -21,6 +24,9 @@ interface Thumb {
   pipeline: PipelineNode[];
   scope: string;
   dirty: boolean;
+  // place in the ready-made row, or -1
+  still: number;
+  warm: boolean;
 }
 interface Readback {
   buffer: WebGLBuffer;
@@ -74,6 +80,7 @@ class Stage {
   private samples: number[] = [];
   private batch: { target: Target; items: Thumb[] } | null = null;
   private thumbAt = 0;
+  private stills: HTMLImageElement | "loading" | "none" = "none";
   private trimAt = 0;
   private idle: number[] = [];
   // frames handed to the GPU that it has not finished yet
@@ -109,6 +116,7 @@ class Stage {
     canvas.addEventListener("webglcontextrestored", restored);
     const visible = () => this.wake();
     document.addEventListener("visibilitychange", visible);
+    this.loadStills();
     this.build();
     if (reduced.matches) useStore.getState().setPlaying(false);
     const off = [
@@ -246,16 +254,37 @@ class Stage {
     this.blinkAt = this.clock * 1000;
   }
 
-  addThumb(canvas: HTMLCanvasElement, pipeline: PipelineNode[], scope: string): () => void {
+  private loadStills() {
+    // `?live` draws them for real, which is how the file is made
+    if (new URLSearchParams(location.search).has("live")) return;
+    const img = new Image();
+    this.stills = "loading";
+    img.onload = () => {
+      this.stills = img;
+      this.wake();
+    };
+    img.onerror = () => {
+      this.stills = "none";
+      this.wake();
+    };
+    img.src = STILLS.url;
+  }
+
+  addThumb(canvas: HTMLCanvasElement, pipeline: PipelineNode[], scope: string, still = -1): () => void {
     // setting the size clears a canvas, so a preview scrolled back in keeps its picture
     if (canvas.width !== THUMB.w) {
       canvas.width = THUMB.w;
       canvas.height = THUMB.h;
     }
-    const t: Thumb = { canvas, pipeline, scope: `thumb.${scope}.`, dirty: true };
+    const t: Thumb = { canvas, pipeline, scope: `thumb.${scope}.`, dirty: true, still, warm: false };
     this.thumbs.add(t);
     this.wake();
     return () => this.thumbs.delete(t);
+  }
+
+  // previews on screen that still wait to be drawn or read back
+  get previewsLeft(): number {
+    return [...this.thumbs].filter((t) => t.dirty).length + this.reads.length + (this.batch ? 1 : 0);
   }
 
   // seconds the picture has been playing
@@ -419,7 +448,7 @@ class Stage {
     }
     this.pollQuery(r);
     this.pollReads(r);
-    const more = this.drawThumbs(r, now);
+    const more = this.drawThumbs(r, now, moving);
     return moving || this.trimAt > 0 || this.dirty || !this.sharp || more || this.reads.length > 0 || (busy && !video) || this.query !== null;
   }
 
@@ -536,27 +565,47 @@ class Stage {
 
   // Previews are still pictures, drawn once per source and only on screen: one
   // per tick at most, once the big picture runs smoothly, four to a read-back.
-  private drawThumbs(r: Renderer, now: number): boolean {
-    let next: Thumb | undefined;
+  private drawThumbs(r: Renderer, now: number, moving: boolean): boolean {
+    const ready = this.source?.scene === STILLS.scene ? this.stills : "none";
+    let waiting: Thumb[] = [];
     for (const t of this.thumbs) {
-      if (t.dirty) {
-        next = t;
-        break;
-      }
+      if (!t.dirty) continue;
+      if (t.still >= 0 && ready !== "none") {
+        // the image wakes the loop once it is there
+        if (ready === "loading") continue;
+        t.canvas.getContext("2d")?.drawImage(ready, t.still * THUMB.w, 0, THUMB.w, THUMB.h, 0, 0, THUMB.w, THUMB.h);
+        t.dirty = false;
+      } else waiting.push(t);
     }
-    if (!next) {
+    if (waiting.length === 0) {
       if (this.batch) this.sendBatch(r);
+      else if (moving && now - this.thumbAt > 220 && now - this.touched > 1200 && this.auto > 0.6) {
+        // spare time: compile the looks that came as ready-made stills, one by
+        // one, so that picking one shows it at once
+        this.thumbAt = now;
+        for (const t of this.thumbs) {
+          if (t.still < 0 || t.warm) continue;
+          t.warm = true;
+          r.warm(t.pipeline);
+          break;
+        }
+      }
       return false;
     }
-    if (this.reads.length > 0 || now - this.thumbAt < 110 || this.frames < 12) return true;
+    const pause = !moving ? 12 : this.auto >= 0.9 ? 35 : 110;
+    if (this.reads.length > 0 || now - this.thumbAt < pause) return true;
     // never beside a look change, which may be compiling its own shader
     if (now - this.touched < 500 && this.frames > 60) return true;
     this.thumbAt = now;
-    this.drawThumb(r, next);
+    // left to right; asking for the next three starts their shaders together
+    if (waiting.length > 1) {
+      waiting = waiting.sort((a, b) => (a.canvas.compareDocumentPosition(b.canvas) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    }
+    for (const t of waiting.slice(0, pause > 100 ? 2 : 4)) if (this.drawThumb(r, t)) break;
     return true;
   }
 
-  private drawThumb(r: Renderer, t: Thumb) {
+  private drawThumb(r: Renderer, t: Thumb): boolean {
     const target = r.gpu.take(THUMB.w, THUMB.h, "rgba8");
     let ok = false;
     try {
@@ -592,6 +641,7 @@ class Stage {
     }
     r.gpu.give(target);
     r.sweep((id) => !id.startsWith(t.scope));
+    return ok;
   }
 
   private sendBatch(r: Renderer) {

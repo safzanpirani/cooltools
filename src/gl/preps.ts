@@ -127,7 +127,9 @@ void main(){
     vec2 g = vec2(texture(uNow, p + vec2(s.x, 0.0)).r - texture(uNow, p - vec2(s.x, 0.0)).r,
                   texture(uNow, p + vec2(0.0, s.y)).r - texture(uNow, p - vec2(0.0, s.y)).r);
     float it = now - texture(uThen, p).r;
-    v += -it * g / (dot(g, g) + 0.004) * uMotion * 0.6;
+    // film grain and compression noise are not motion
+    it = sign(it) * max(abs(it) - 0.025, 0.0);
+    v += clamp(-it * g / (dot(g, g) + 0.012), -1.5, 1.5) * uMotion * 0.5;
   }
   outColor = vec4(clamp(v, -4.0, 4.0), 0.0, 1.0);
 }`,

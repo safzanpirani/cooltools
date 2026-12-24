@@ -73,7 +73,7 @@ function Looks({ phone }: { phone: boolean }) {
 
   return (
     <div className="strip strip-looks" ref={strip} onWheel={sideways}>
-      {LOOKS.map((p) => {
+      {LOOKS.map((p, i) => {
         const name = p?.name ?? "Original";
         return (
           <button
@@ -87,7 +87,7 @@ function Looks({ phone }: { phone: boolean }) {
               applyLook(p);
             }}
           >
-            <Thumb render={(c) => stage.addThumb(c, pipelines.get(name)!, `look.${name}`)} />
+            <Thumb render={(c) => stage.addThumb(c, pipelines.get(name)!, `look.${name}`, i)} />
             <span>{name}</span>
           </button>
         );
