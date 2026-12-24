@@ -301,6 +301,7 @@ progress::-moz-progress-bar { background: var(--go); }
   .grip { width: 40px; }
   .mod-btn { width: 44px; }
   .node-x { width: 40px; }
+  .mod-menu { position: fixed; inset: auto 12px calc(12px + env(safe-area-inset-bottom)); width: auto; z-index: 60; }
   .mod-menu button { min-height: 44px; }
   .swatches button { height: 40px; }
   .field { font-size: 16px; }

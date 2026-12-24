@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsrs -b && vite build",
+    "build:wasm": "rustc --edition 2021 --crate-type cdylib --target wasm32-unknown-unknown -C opt-level=3 -C lto=fat -C panic=abort -C strip=symbols -C target-feature=+simd128 wasm/pixels.rs -o src/wasm/pixels.wasm",
     "lint": "oxlint",
     "preview": "vite preview"
   },

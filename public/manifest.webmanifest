@@ -1,7 +1,7 @@
 {
-  "name": "cooltools — live image effects",
+  "name": "cooltools",
   "short_name": "cooltools",
-  "description": "Stack lo-fi image effects (dither, halftone, ASCII, CRT, glitch) live in your browser.",
+  "description": "Stir, melt, print and light your photos, videos and camera.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a0b0e",

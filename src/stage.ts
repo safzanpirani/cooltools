@@ -27,6 +27,8 @@ interface Thumb {
   // place in the ready-made row, or -1
   still: number;
   warm: boolean;
+  // shows something: its own picture, or the plain one until that is ready
+  filled: boolean;
 }
 interface Readback {
   buffer: WebGLBuffer;
@@ -80,6 +82,9 @@ class Stage {
   private samples: number[] = [];
   private batch: { target: Target; items: Thumb[] } | null = null;
   private thumbAt = 0;
+  // the plain picture at preview size, shown in tiles that still wait
+  private plain: ImageBitmap | null = null;
+  private plainFor: Source | null = null;
   private stills: HTMLImageElement | "loading" | "none" = "none";
   private trimAt = 0;
   private idle: number[] = [];
@@ -276,7 +281,7 @@ class Stage {
       canvas.width = THUMB.w;
       canvas.height = THUMB.h;
     }
-    const t: Thumb = { canvas, pipeline, scope: `thumb.${scope}.`, dirty: true, still, warm: false };
+    const t: Thumb = { canvas, pipeline, scope: `thumb.${scope}.`, dirty: true, still, warm: false, filled: false };
     this.thumbs.add(t);
     this.wake();
     return () => this.thumbs.delete(t);
@@ -575,6 +580,7 @@ class Stage {
         if (ready === "loading") continue;
         t.canvas.getContext("2d")?.drawImage(ready, t.still * THUMB.w, 0, THUMB.w, THUMB.h, 0, 0, THUMB.w, THUMB.h);
         t.dirty = false;
+        t.filled = true;
       } else waiting.push(t);
     }
     if (waiting.length === 0) {
@@ -594,6 +600,20 @@ class Stage {
     }
     const pause = !moving ? 12 : this.auto >= 0.9 ? 35 : 110;
     if (this.reads.length > 0 || now - this.thumbAt < pause) return true;
+    if (this.plainFor !== this.source) {
+      this.plainFor = this.source;
+      this.plain?.close();
+      this.plain = null;
+      this.drawPlain(r);
+      return true;
+    }
+    if (this.plain) {
+      for (const t of waiting) {
+        if (t.filled) continue;
+        t.canvas.getContext("2d")?.drawImage(this.plain, 0, 0);
+        t.filled = true;
+      }
+    }
     // never beside a look change, which may be compiling its own shader
     if (now - this.touched < 500 && this.frames > 60) return true;
     this.thumbAt = now;
@@ -605,12 +625,26 @@ class Stage {
     return true;
   }
 
-  private drawThumb(r: Renderer, t: Thumb): boolean {
+  private drawPlain(r: Renderer) {
     const target = r.gpu.take(THUMB.w, THUMB.h, "rgba8");
-    let ok = false;
+    const source = this.source;
+    if (this.renderThumb(r, target, [], "thumb.plain.")) {
+      this.read(r, target, (pixels) => {
+        void createImageBitmap(new ImageData(pixels, THUMB.w, THUMB.h)).then((b) => {
+          if (this.source !== source) return b.close();
+          this.plain = b;
+          for (const t of this.thumbs) t.filled = false;
+          this.wake();
+        });
+      });
+    } else this.plainFor = null;
+    r.gpu.give(target);
+  }
+
+  private renderThumb(r: Renderer, target: Target, pipeline: PipelineNode[], scope: string): boolean {
     try {
-      ok = r.render({
-        pipeline: t.pipeline,
+      return r.render({
+        pipeline,
         time: 4,
         dt: 1 / 60,
         w: THUMB.w,
@@ -623,13 +657,19 @@ class Stage {
         still: true,
         thumb: true,
         level: 1,
-        scope: t.scope,
+        scope,
       });
     } catch {
-      ok = true;
+      return true;
     }
+  }
+
+  private drawThumb(r: Renderer, t: Thumb): boolean {
+    const target = r.gpu.take(THUMB.w, THUMB.h, "rgba8");
+    const ok = this.renderThumb(r, target, t.pipeline, t.scope);
     if (ok) {
       t.dirty = false;
+      t.filled = true;
       const b = (this.batch ??= { target: r.gpu.take(THUMB.w * 2, THUMB.h * 2, "rgba8"), items: [] });
       const x = (b.items.length & 1) * THUMB.w, y = (b.items.length >> 1) * THUMB.h;
       const gl = r.gpu.gl;
