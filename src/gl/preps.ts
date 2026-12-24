@@ -522,10 +522,12 @@ class PixelSort implements Prep {
     gpu.give(this.out);
     const dir = num(node, "uDir");
     const axis = dir < 1.5 ? 1 : 0;
-    const len = c.thumb ? 128 : 1024;
+    // moving pictures sort half as many pixels per line, a quarter of the work
+    const fine = !c.step || (c.still && c.level >= 1);
+    const len = c.thumb ? 128 : fine ? 1024 : 512;
     const ratio = c.virtual[0] / c.virtual[1];
     // the sorted axis is a power of two; the other keeps the picture's detail
-    const cross = Math.min(c.thumb ? 180 : 1600, axis === 1 ? input.w : input.h, Math.round(len * (axis === 1 ? ratio : 1 / ratio) * 1.4));
+    const cross = Math.min(c.thumb ? 180 : fine ? 1600 : 900, axis === 1 ? input.w : input.h, Math.round(len * (axis === 1 ? ratio : 1 / ratio) * 1.4));
     const w = axis === 1 ? cross : len;
     const h = axis === 1 ? len : cross;
     let a = gpu.take(w, h, "rg32ui");
@@ -600,8 +602,8 @@ class Diffusion implements Prep {
     const size = `${w}x${h}`;
     const moving = c.step && !c.still && !c.thumb && this.tex !== null && this.size === size;
     if (this.pixels.length !== w * h * 4) this.pixels = new Uint8Array(w * h * 4);
-    // slower machines redraw the dots at half the rate
-    if (moving && c.level < 0.75 && (this.beat = !this.beat)) return;
+    // big grids and slower machines redraw the dots at half the rate
+    if (moving && (c.level < 0.75 || w * h > 200_000) && (this.beat = !this.beat)) return;
     if (moving && this.late && gl.clientWaitSync(this.late.sync, 0, 0) === gl.TIMEOUT_EXPIRED) return;
     const small = gpu.take(w, h, "rgba8");
     gpu.run("shrink", SHRINK, small, { uTexture: c.input!.tex }, { uCell: [1 / w, 1 / h] });

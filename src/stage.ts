@@ -74,6 +74,8 @@ class Stage {
   private samples: number[] = [];
   private batch: { target: Target; items: Thumb[] } | null = null;
   private thumbAt = 0;
+  private trimAt = 0;
+  private idle: number[] = [];
   // frames handed to the GPU that it has not finished yet
   private inflight: WebGLSync[] = [];
   // Budget: start light, step up when the machine proves it can carry more.
@@ -117,8 +119,11 @@ class Stage {
           // a node that left takes its simulation and targets with it
           const live = new Set(s.pipeline.map((n) => `stage${n.uid}`));
           if (p.pipeline.some((n) => !live.has(`stage${n.uid}`))) {
+            // another stack has another cost: measure it afresh
+            this.samples = [];
             this.renderer?.sweep((id) => !id.startsWith("stage") || live.has(id));
-            this.renderer?.gpu.trim(0);
+            // freed after a moment, so quick browsing reuses them instead
+            this.trimAt = performance.now() + 700;
           }
         }
         else if (s.compare !== p.compare || s.playing !== p.playing || s.sound !== p.sound) this.invalidate();
@@ -378,6 +383,12 @@ class Stage {
       this.dirty = true;
     }
     const queued = this.queued(r);
+    this.idle.push(queued === 0 ? 1 : 0);
+    if (this.idle.length > 40) this.idle.shift();
+    if (this.trimAt && now > this.trimAt) {
+      this.trimAt = 0;
+      r.gpu.trim(0);
+    }
     if (busy) this.adapt(now, dt, queued >= 2);
     // two frames are already waiting for the GPU: a third would only pile up
     if (queued < 2 && (this.dirty || moving || !this.sharp)) {
@@ -409,7 +420,7 @@ class Stage {
     this.pollQuery(r);
     this.pollReads(r);
     const more = this.drawThumbs(r, now);
-    return moving || this.dirty || !this.sharp || more || this.reads.length > 0 || (busy && !video) || this.query !== null;
+    return moving || this.trimAt > 0 || this.dirty || !this.sharp || more || this.reads.length > 0 || (busy && !video) || this.query !== null;
   }
 
   private draw(r: Renderer, f: Frame): boolean {
@@ -511,7 +522,11 @@ class Stage {
     const top = now < this.ceilingUntil ? this.ceiling : 1;
     const next = Math.min(top, this.auto * 1.22);
     if (next <= this.auto + 0.01) return;
-    if (this.timer && (this.gpuMs === 0 || this.gpuMs * next * next > 8)) return;
+    // A GPU that saves power stretches its work, so a timing alone can look too
+    // slow; finishing every frame before the next refresh for 2 s counts too.
+    const cost = this.gpuMs * next * next;
+    const spare = since > 2000 && this.idle.length === 40 && this.idle.reduce((n, v) => n + v, 0) >= 38;
+    if (this.timer && (this.gpuMs === 0 || cost > 8) && !(spare && cost < 22)) return;
     const from = this.auto;
     go(next);
     this.raisedFrom = from;
@@ -533,8 +548,9 @@ class Stage {
       if (this.batch) this.sendBatch(r);
       return false;
     }
-    if (this.reads.length > 0 || now - this.thumbAt < 45 || this.frames < 12) return true;
-    if (now - this.touched < 150 && this.frames > 60) return true;
+    if (this.reads.length > 0 || now - this.thumbAt < 110 || this.frames < 12) return true;
+    // never beside a look change, which may be compiling its own shader
+    if (now - this.touched < 500 && this.frames > 60) return true;
     this.thumbAt = now;
     this.drawThumb(r, next);
     return true;

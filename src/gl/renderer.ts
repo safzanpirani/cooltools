@@ -119,6 +119,11 @@ export class Renderer {
     this.gl = gl;
     this.gpu = new Gpu(gl);
     this.maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    // start these now, so the first look change does not wait for them
+    this.gpu.program("intake", INTAKE);
+    this.gpu.program("blit", BLIT);
+    this.gpu.program("compare", COMPARE);
+    this.gpu.program("mask", MASK_MIX);
   }
 
   // ---- source ----
