@@ -66,7 +66,8 @@ export async function share() {
 export async function savePicture(type: "image/png" | "image/jpeg") {
   const { say } = useUi.getState();
   try {
-    if (await deliver(await pictureBlob(type))) say("Picture saved");
+    const how = await deliver(await pictureBlob(type));
+    if (how) say(how === "shared" ? "Done" : "Picture saved");
   } catch {
     say(type === "image/png" ? "The picture couldn’t be saved. Try JPEG, which needs less memory." : "The picture couldn’t be saved.", true);
   }
@@ -219,7 +220,8 @@ function SaveMenu({ phone }: { phone: boolean }) {
                     }, ".gif button");
                     abort.current = new AbortController();
                     try {
-                      if (await deliver(await gifBlob(setGif, abort.current.signal))) say("GIF saved");
+                      const how = await deliver(await gifBlob(setGif, abort.current.signal));
+                      if (how) say(how === "shared" ? "Done" : "GIF saved");
                     } catch (e) {
                       if (!(e instanceof DOMException)) say("The GIF couldn’t be made. Try again.", true);
                     }

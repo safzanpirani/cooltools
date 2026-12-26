@@ -162,8 +162,9 @@ const EXTENSION: Record<string, string> = { "image/png": "png", "image/jpeg": "j
 // Only on an iPhone or iPad does the way to the photo library lead through the
 // share sheet; everywhere else a download is what "save" means.
 const viaSheet = () => navigator.maxTouchPoints > 1 && navigator.vendor.startsWith("Apple") && navigator.canShare !== undefined;
-// true once a file is saved or shared, false when the share sheet was cancelled
-export async function deliver(blob: Blob): Promise<boolean> {
+// "shared" once the share sheet took the file, which may have sent it to
+// somebody instead of saving it; false when the sheet was cancelled
+export async function deliver(blob: Blob): Promise<"saved" | "shared" | false> {
   const { source, look } = useStore.getState();
   const base = [source?.name.replace(/\.[^.]+$/, ""), look && look !== "Original" ? look : null]
     .filter(Boolean)
@@ -176,7 +177,7 @@ export async function deliver(blob: Blob): Promise<boolean> {
     if (navigator.canShare({ files })) {
       try {
         await navigator.share({ files });
-        return true;
+        return "shared";
       } catch (e) {
         // closing the sheet is a choice; anything else falls back to a file
         if (e instanceof DOMException && e.name === "AbortError") return false;
@@ -188,7 +189,7 @@ export async function deliver(blob: Blob): Promise<boolean> {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 20_000);
-  return true;
+  return "saved";
 }
 
 export const shareUrl = () => `${location.origin}${location.pathname}#${encodeState(useStore.getState().pipeline)}`;
