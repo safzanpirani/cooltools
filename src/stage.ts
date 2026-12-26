@@ -140,8 +140,9 @@ class Stage {
     const off = [
       useStore.subscribe((s, p) => {
         if (s.source !== p.source) {
-          this.setSource(s.source);
+          // first the pause, which ends all settling, then the picture that may settle
           calm(s.source);
+          this.setSource(s.source);
         }
         if (s.pipeline !== p.pipeline) {
           this.touch();
@@ -157,7 +158,11 @@ class Stage {
             this.trimAt = performance.now() + 700;
           }
         }
-        else if (s.compare !== p.compare || s.playing !== p.playing || s.sound !== p.sound) this.invalidate();
+        else if (s.compare !== p.compare || s.playing !== p.playing || s.sound !== p.sound) {
+          // Pause also stops what still settles from the last change
+          if (p.playing && !s.playing) this.changed = -1e9;
+          this.invalidate();
+        }
       }),
       onPixelsReady(() => {
         for (const t of this.thumbs) t.dirty = true;
