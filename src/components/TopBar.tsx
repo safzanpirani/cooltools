@@ -3,7 +3,7 @@ import { SCENE_NAMES, type SceneId } from "../gl/scenes";
 import { cameraMessage, MediaError, openFile } from "../media";
 import { canRecord, copyText, deliver, gifBlob, pictureBlob, shareUrl } from "../save";
 import { stage } from "../stage";
-import { useStore } from "../store";
+import { useStore, type Source } from "../store";
 import { useUi } from "../ui";
 import { Icon } from "./icons";
 import { Button, PHONE, Popover, Segments, useMedia } from "./parts";
@@ -73,6 +73,9 @@ export async function savePicture(type: "image/png" | "image/jpeg") {
   }
 }
 
+/** The camera in use. Only the one facing the visitor is mirrored. */
+const facingOf = (source: Source | null) => (source?.kind === "camera" && !source.mirror ? "environment" : "user");
+
 export function TopBar() {
   const phone = useMedia(PHONE);
   const source = useStore((s) => s.source);
@@ -80,7 +83,7 @@ export function TopBar() {
   const canRedo = useStore((s) => s.future.length > 0);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
-  const [facing, setFacing] = useState<"user" | "environment">("user");
+  const facing = facingOf(source);
   const onCamera = source?.kind === "camera";
   return (
     <header className="topbar">
@@ -96,11 +99,7 @@ export function TopBar() {
             icon="flip"
             label="Switch camera"
             bare
-            onClick={() => {
-              const next = facing === "user" ? "environment" : "user";
-              setFacing(next);
-              void camera(next);
-            }}
+            onClick={() => void camera(facing === "user" ? "environment" : "user")}
           />
         )}
       </div>
@@ -124,7 +123,7 @@ function SourceMenu() {
     <Popover align="left" title="Picture source" trigger={(p) => <Button icon="camera" label="Camera and samples" bare {...p} />}>
       {(close) => (
         <div className="menu">
-          <button type="button" className="menu-item" onClick={() => { close(); void camera("user"); }}>
+          <button type="button" className="menu-item" onClick={() => { close(); void camera(facingOf(source)); }}>
             <Icon name="camera" />
             <span>{source?.kind === "camera" ? "Restart camera" : "Use camera"}</span>
           </button>
