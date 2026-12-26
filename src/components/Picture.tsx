@@ -214,12 +214,20 @@ function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: n
     e.stopPropagation();
     setMask(node.uid, { cx: clamp(m.cx + d[0]), cy: clamp(m.cy + d[1]) });
   };
+  const grow = (e: React.KeyboardEvent) => {
+    const d = { ArrowLeft: -0.01, ArrowRight: 0.01, ArrowUp: 0.01, ArrowDown: -0.01 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resize(m.size + d);
+  };
   return (
     <>
       {m.type === 1 && (
         <>
           <div className="mask-ring" style={{ left: m.cx * box.w, top: m.cy * box.h, width: m.size * box.h * 2, height: m.size * box.h * 2 }} />
-          <button type="button" className="mask-dot mask-size" aria-label="Mask size" style={{ left: m.cx * box.w, top: sizeAt * box.h }}
+          <button type="button" className="mask-dot mask-size" role="slider" aria-label="Mask size" aria-valuemin={2} aria-valuemax={100} aria-valuenow={Math.round(m.size * 100)}
+            style={{ left: m.cx * box.w, top: sizeAt * box.h }} onKeyDown={grow}
             onPointerDown={drag((x, y) => resize(Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) / box.h))} />
         </>
       )}
