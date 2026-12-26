@@ -501,3 +501,17 @@ test("undo and redo bring back the look the stack came from", () => {
   const afterRedo = s().look;
   expect({ undo: afterUndo, redo: afterRedo }).toEqual({ undo: first.name, redo: second.name });
 });
+
+test("undo and redo show the code of the remix that is on the picture", () => {
+  const s = () => useStore.getState();
+  s().remix("first");
+  s().remix("second");
+  s().undo();
+  const afterUndo = { look: s().look, seed: s().seed };
+  s().redo();
+  const afterRedo = { look: s().look, seed: s().seed };
+  expect({ afterUndo, afterRedo }).toEqual({
+    afterUndo: { look: "Remix", seed: "first" },
+    afterRedo: { look: "Remix", seed: "second" },
+  });
+});
