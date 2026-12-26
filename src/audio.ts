@@ -26,18 +26,36 @@ let analyser: AnalyserNode | null = null;
 let bins: Uint8Array<ArrayBuffer> | null = null;
 let teardown: (() => void) | null = null;
 let output: MediaStreamAudioDestinationNode | null = null;
+let generation = 0;
 
 const bands: Record<AudioBand, number> = { level: 0, bass: 0, mid: 0, treble: 0, beat: 0 };
 let slowBass = 0;
 let lastBeat = 0;
 
-export async function startSound(kind: SoundKind, file?: File): Promise<void> {
+export async function startSound(kind: SoundKind, file?: File): Promise<boolean> {
+  const gen = ++generation;
   // ask for the microphone before stopping what already plays
-  const stream = kind === "mic" ? await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }, video: false }) : null;
-  stopSound();
+  const stream =
+    kind === "mic"
+      ? await navigator.mediaDevices
+          .getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }, video: false })
+          .catch((error) => {
+            if (gen !== generation) return null;
+            throw error;
+          })
+      : null;
+  if (gen !== generation) {
+    stream?.getTracks().forEach((t) => t.stop());
+    return false;
+  }
+  clearSound();
   const c = new AudioContext();
   ctx = c;
   await c.resume();
+  if (gen !== generation) {
+    if (ctx === c) clearSound();
+    return false;
+  }
   analyser = c.createAnalyser();
   analyser.fftSize = 1024;
   analyser.smoothingTimeConstant = 0.45;
@@ -45,7 +63,7 @@ export async function startSound(kind: SoundKind, file?: File): Promise<void> {
   if (stream) {
     c.createMediaStreamSource(stream).connect(analyser);
     teardown = () => stream.getTracks().forEach((t) => t.stop());
-    return;
+    return true;
   }
   analyser.connect(c.destination);
   output = c.createMediaStreamDestination();
@@ -54,23 +72,34 @@ export async function startSound(kind: SoundKind, file?: File): Promise<void> {
     const url = URL.createObjectURL(file);
     const el = new Audio(url);
     el.loop = true;
-    try {
-      await el.play();
-    } catch (error) {
-      URL.revokeObjectURL(url);
-      stopSound();
-      throw error;
-    }
-    c.createMediaElementSource(el).connect(analyser);
-    teardown = () => {
+    const drop = () => {
       el.pause();
       el.removeAttribute("src");
       el.load();
       URL.revokeObjectURL(url);
     };
-    return;
+    try {
+      await el.play();
+    } catch (error) {
+      drop();
+      if (gen !== generation) {
+        if (ctx === c) clearSound();
+        return false;
+      }
+      stopSound();
+      throw error;
+    }
+    if (gen !== generation) {
+      drop();
+      if (ctx === c) clearSound();
+      return false;
+    }
+    c.createMediaElementSource(el).connect(analyser);
+    teardown = drop;
+    return true;
   }
   teardown = playBeat(c, analyser);
+  return true;
 }
 
 // A small groove made on the spot: kick, clap, hats and a walking bass.
@@ -132,7 +161,7 @@ function playBeat(c: AudioContext, out: AudioNode): () => void {
   return () => clearInterval(timer);
 }
 
-export function stopSound(): void {
+function clearSound(): void {
   teardown?.();
   teardown = null;
   void ctx?.close();
@@ -142,6 +171,11 @@ export function stopSound(): void {
   bins = null;
   slowBass = 0;
   for (const b of BANDS) bands[b] = 0;
+}
+
+export function stopSound(): void {
+  generation++;
+  clearSound();
 }
 
 // the song or beat, for recordings (never the microphone)

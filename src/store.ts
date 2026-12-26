@@ -258,14 +258,16 @@ export const useStore = create<State>((set, get) => {
     },
 
     startSound: async (kind, file) => {
+      let started = false;
       try {
-        await startSound(kind, file);
+        started = await startSound(kind, file);
       } catch (error) {
         // a failed song or beat has already stopped the previous sound; a
         // refused microphone is asked for before stopping it, so it still plays
         if (kind !== "mic") set({ sound: null });
         throw error;
       }
+      if (!started) return;
       const s = get();
       set({ sound: kind });
       // something should move at once, even before anyone links a slider
