@@ -195,12 +195,13 @@ function follow(el: HTMLElement, move: (e: PointerEvent) => void, end: (e: Point
 function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: number } }) {
   const setMask = useStore((s) => s.setMask);
   const m = node.mask!;
-  const drag = (apply: (x: number, y: number) => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
+  const drag = (apply: (x: number, y: number, dy: number) => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const el = e.currentTarget;
     const r = el.closest(".frame")!.getBoundingClientRect();
     el.setPointerCapture(e.pointerId);
-    follow(el, (ev) => apply((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height), () => useStore.getState().endEdit());
+    const startY = e.clientY;
+    follow(el, (ev) => apply((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height, (ev.clientY - startY) / r.height), () => useStore.getState().endEdit());
   };
   const clamp = (v: number) => +Math.min(1, Math.max(0, v)).toFixed(3);
   // On top of the ring, or below it for a high circle: beside it the handle was
@@ -228,7 +229,9 @@ function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: n
           <div className="mask-ring" style={{ left: m.cx * box.w, top: m.cy * box.h, width: m.size * box.h * 2, height: m.size * box.h * 2 }} />
           <button type="button" className="mask-dot mask-size" role="slider" aria-label="Mask size" aria-valuemin={2} aria-valuemax={100} aria-valuenow={Math.round(m.size * 100)}
             style={{ left: m.cx * box.w, top: sizeAt * box.h }} onKeyDown={grow}
-            onPointerDown={drag((x, y) => resize(Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) / box.h))} />
+            onPointerDown={drag((x, y, dy) => resize(Math.abs(sizeAt - m.cy) + 1e-6 < m.size
+              ? m.size + (sizeAt < m.cy ? -dy : dy)
+              : Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) / box.h))} />
         </>
       )}
       <button type="button" className="mask-dot" aria-label="Mask center" style={{ left: m.cx * box.w, top: m.cy * box.h }} onKeyDown={nudge}

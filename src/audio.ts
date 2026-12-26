@@ -49,21 +49,28 @@ export async function startSound(kind: SoundKind, file?: File): Promise<boolean>
     return false;
   }
   clearSound();
-  const c = new AudioContext();
-  ctx = c;
-  await c.resume();
-  if (gen !== generation) {
+  // Stop must release the microphone even while resume() is still pending.
+  if (stream) teardown = () => stream.getTracks().forEach((t) => t.stop());
+  let c: AudioContext | null = null;
+  try {
+    ctx = c = new AudioContext();
+    await c.resume();
+    if (gen !== generation) {
+      if (ctx === c) clearSound();
+      return false;
+    }
+    analyser = c.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.45;
+    bins = new Uint8Array(analyser.frequencyBinCount);
+    if (stream) {
+      c.createMediaStreamSource(stream).connect(analyser);
+      return true;
+    }
+  } catch (error) {
     if (ctx === c) clearSound();
-    return false;
-  }
-  analyser = c.createAnalyser();
-  analyser.fftSize = 1024;
-  analyser.smoothingTimeConstant = 0.45;
-  bins = new Uint8Array(analyser.frequencyBinCount);
-  if (stream) {
-    c.createMediaStreamSource(stream).connect(analyser);
-    teardown = () => stream.getTracks().forEach((t) => t.stop());
-    return true;
+    if (gen !== generation) return false;
+    throw error;
   }
   analyser.connect(c.destination);
   output = c.createMediaStreamDestination();
@@ -72,7 +79,7 @@ export async function startSound(kind: SoundKind, file?: File): Promise<boolean>
     const url = URL.createObjectURL(file);
     const el = new Audio(url);
     el.loop = true;
-    const drop = () => {
+    teardown = () => {
       el.pause();
       el.removeAttribute("src");
       el.load();
@@ -81,7 +88,6 @@ export async function startSound(kind: SoundKind, file?: File): Promise<boolean>
     try {
       await el.play();
     } catch (error) {
-      drop();
       if (gen !== generation) {
         if (ctx === c) clearSound();
         return false;
@@ -90,12 +96,10 @@ export async function startSound(kind: SoundKind, file?: File): Promise<boolean>
       throw error;
     }
     if (gen !== generation) {
-      drop();
       if (ctx === c) clearSound();
       return false;
     }
     c.createMediaElementSource(el).connect(analyser);
-    teardown = drop;
     return true;
   }
   teardown = playBeat(c, analyser);

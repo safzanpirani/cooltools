@@ -97,17 +97,24 @@ export interface Recording {
 export function recordVideo(): Recording {
   const canvas = stage.canvas;
   if (!canvas || !canRecord()) throw new Error("This browser cannot record video. Save a GIF instead.");
+  const stream = canvas.captureStream(60);
+  const type = VIDEO_TYPES.find((t) => MediaRecorder.isTypeSupported(t))!;
+  const chunks: Blob[] = [];
+  let dropped = false;
+  let rec: MediaRecorder;
+  try {
+    const track = soundTrack();
+    if (track) stream.addTrack(track.clone());
+    rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14_000_000 });
+    rec.start(500);
+  } catch (error) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw error;
+  }
   stage.lockSize(true);
   // the compare wipe is a live aid, not part of the saved film
   const compare = useStore.getState().compare;
   if (compare !== null) useStore.getState().setCompare(null);
-  const stream = canvas.captureStream(60);
-  const track = soundTrack();
-  if (track) stream.addTrack(track.clone());
-  const type = VIDEO_TYPES.find((t) => MediaRecorder.isTypeSupported(t))!;
-  const chunks: Blob[] = [];
-  let dropped = false;
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14_000_000 });
   const end = () => {
     if (rec.state !== "inactive") rec.stop();
   };
@@ -115,7 +122,8 @@ export function recordVideo(): Recording {
   // it, so the video ends there and what it has is saved.
   const shape = (s: Source | null) => (s && s.kind !== "scene" ? s.w / s.h : 0);
   const unwatch = useStore.subscribe((s, p) => {
-    if (Math.abs(shape(s.source) - shape(p.source)) > 0.01) end();
+    if (s.compare !== null) s.setCompare(null);
+    if (s.source !== p.source && Math.abs(shape(s.source) - shape(p.source)) > 0.01) end();
   });
   const done = new Promise<Blob | null>((resolve, reject) => {
     const clean = () => {
@@ -132,11 +140,11 @@ export function recordVideo(): Recording {
       resolve(dropped || !chunks.length ? null : new Blob(chunks, { type: type.split(";")[0] }));
     };
     rec.onerror = () => {
+      rec.onstop = null;
       clean();
       reject(new Error("The recording stopped early. Try a shorter one."));
     };
   });
-  rec.start(500);
   return {
     done,
     stop: end,

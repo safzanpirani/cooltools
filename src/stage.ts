@@ -741,7 +741,13 @@ class Stage {
     gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
     gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    this.reads.push({ buffer, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, size, done, fail });
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) {
+      gl.deleteBuffer(buffer);
+      fail?.();
+      return;
+    }
+    this.reads.push({ buffer, sync, size, done, fail });
     gl.flush();
     this.wake();
   }
@@ -753,13 +759,20 @@ class Stage {
       const state = gl.clientWaitSync(job.sync, 0, 0);
       if (state === gl.TIMEOUT_EXPIRED) return;
       this.reads.shift();
+      if (state === gl.WAIT_FAILED) {
+        gl.deleteBuffer(job.buffer);
+        gl.deleteSync(job.sync);
+        job.fail?.();
+        continue;
+      }
       const pixels = new Uint8ClampedArray(job.size);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, job.buffer);
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       gl.deleteBuffer(job.buffer);
       gl.deleteSync(job.sync);
-      job.done(pixels);
+      if (gl.isContextLost()) job.fail?.();
+      else job.done(pixels);
     }
   }
 
