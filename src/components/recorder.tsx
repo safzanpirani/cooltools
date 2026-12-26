@@ -24,9 +24,7 @@ export const useRecorder = create<RecorderState>((set, get) => ({
       const timer = seconds ? setTimeout(rec.stop, seconds * 1000 + 60) : 0;
       rec.done
         .then(async (blob) => {
-          if (!blob) return;
-          await deliver(blob);
-          say("Video saved");
+          if (blob && (await deliver(blob))) say("Video saved");
         })
         .catch((e: Error) => say(e.message, true))
         .finally(() => {
