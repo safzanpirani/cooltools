@@ -66,6 +66,8 @@ class Stage {
   private source: Source | null = null;
   private dirty = true;
   private sharp = false;
+  // where the compare line was in the last frame
+  private wiped: number | null = null;
   private last = 0;
   private clock = 0;
   private touched = 0;
@@ -471,8 +473,9 @@ class Stage {
         target: null,
         split: compare,
         scene: this.scene(),
-        step: true,
-        still: s.kind === "photo",
+        // moving only the compare line must not move a picture at rest
+        step: busy || compare === this.wiped,
+        still: s.kind === "photo" || !busy,
         scope: "stage",
         level: want,
         stirs: this.stirs,
@@ -480,6 +483,7 @@ class Stage {
       if (this.draw(r, frame)) {
         this.dirty = false;
         this.sharp = !busy;
+        this.wiped = compare;
         this.stirs.length = 0;
         this.frames++;
       }
