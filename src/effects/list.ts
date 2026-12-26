@@ -33,7 +33,7 @@ const BASE: Effect[] = [
     id: "adjust",
     name: "Adjust",
     category: "Tone",
-    blurb: "Exposure, contrast, gamma, saturation & hue.",
+    blurb: "Brightness, contrast, gamma, saturation & hue.",
     controls: [
       slider("uBrightness", "Brightness", -0.5, 0.5, 0.01, 0),
       slider("uContrast", "Contrast", 0, 2, 0.01, 1),
@@ -61,7 +61,7 @@ const BASE: Effect[] = [
     id: "dither",
     name: "Dither",
     category: "Halftone",
-    blurb: "Ordered Bayer dithering at any pixel scale.",
+    blurb: "Dots in a fixed pattern.",
     controls: [
       slider("uScale", "Pixel size", 1, 12, 1, 2),
       slider("uLevels", "Levels", 2, 8, 1, 2),
@@ -830,7 +830,7 @@ const BASE: Effect[] = [
     id: "invert",
     name: "Invert",
     category: "Color",
-    blurb: "Negative, with a mix amount.",
+    blurb: "Negative.",
     controls: [slider("uAmount", "Amount", 0, 1, 0.01, 1)],
     glsl: `
     vec3 effect(vec2 uv){

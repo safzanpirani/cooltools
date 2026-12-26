@@ -33,7 +33,7 @@ export async function openFile(file: File): Promise<void> {
     bitmap = await decode(file);
   } catch {
     if (!current()) return;
-    if (isHeic(file)) throw new MediaError("This browser can’t open iPhone HEIC photos. In Preview, choose File, Export and save it as JPEG.");
+    if (isHeic(file)) throw new MediaError("This browser can’t open iPhone HEIC photos. Save it as JPEG and try again.");
     // SVG has no size of its own to decode; draw it through an image element
     const svg = file.type === "image/svg+xml" ? await drawSvg(file).catch(() => null) : null;
     if (!current()) return;

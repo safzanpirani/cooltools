@@ -142,7 +142,7 @@ export function recordVideo(): Recording {
     rec.onerror = () => {
       rec.onstop = null;
       clean();
-      reject(new Error("The recording stopped early. Try a shorter one."));
+      reject(new Error("The recording failed. Nothing was saved."));
     };
   });
   return {
