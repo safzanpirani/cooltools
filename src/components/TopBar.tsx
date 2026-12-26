@@ -68,7 +68,7 @@ export async function savePicture(type: "image/png" | "image/jpeg") {
   try {
     if (await deliver(await pictureBlob(type))) say("Picture saved");
   } catch {
-    say("The picture couldn’t be saved. Try JPEG, which needs less memory.", true);
+    say(type === "image/png" ? "The picture couldn’t be saved. Try JPEG, which needs less memory." : "The picture couldn’t be saved.", true);
   }
 }
 
