@@ -51,7 +51,7 @@ export function RecordingBar() {
   return (
     <div className="recording panel" role="status">
       <i />
-      <b>{seconds ? `${Math.min(seconds, t).toFixed(0)} of ${seconds} s` : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`}</b>
+      <b role="timer" aria-live="off">{seconds ? `${Math.min(seconds, t).toFixed(0)} of ${seconds} s` : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`}</b>
       <Button kind="main" label={seconds ? "Stop now" : "Stop and save"} onClick={rec.stop} />
       <Button label="Discard" onClick={rec.drop} />
     </div>
