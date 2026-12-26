@@ -322,6 +322,10 @@ progress::-moz-progress-bar { background: var(--go); }
   .tile { width: 72px; }
   .tile span { display: none; }
 }
+/* fingers on any screen size: tablets are wider than the phone rules reach */
+@media (pointer: coarse) {
+  .unbare { opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
