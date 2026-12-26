@@ -90,6 +90,9 @@ export function recordVideo(): Recording {
   const canvas = stage.canvas;
   if (!canvas || !canRecord()) throw new Error("This browser cannot record video. Save a GIF instead.");
   stage.lockSize(true);
+  // the compare wipe is a live aid, not part of the saved film
+  const compare = useStore.getState().compare;
+  if (compare !== null) useStore.getState().setCompare(null);
   const stream = canvas.captureStream(60);
   const track = soundTrack();
   if (track) stream.addTrack(track.clone());
@@ -101,6 +104,7 @@ export function recordVideo(): Recording {
     const clean = () => {
       stream.getTracks().forEach((t) => t.stop());
       stage.lockSize(false);
+      if (compare !== null) useStore.getState().setCompare(compare);
     };
     rec.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
