@@ -83,6 +83,7 @@ function Looks({ phone }: { phone: boolean }) {
             type="button"
             data-look={name}
             className="tile"
+            aria-label={name}
             aria-pressed={look === name}
             onClick={() => {
               byHand.current = false;
@@ -110,6 +111,7 @@ function EffectTile({ effect }: { effect: Effect }) {
     <button
       type="button"
       className="tile"
+      aria-label={effect.name}
       title={effect.blurb}
       onClick={() => {
         if (!dragged.current) addEffect(effect.id);
