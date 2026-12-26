@@ -35,7 +35,7 @@ function Looks({ phone }: { phone: boolean }) {
     const el = strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
     const box = strip.current;
     if (!el || !box || byHand.current) return;
-    box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" });
+    box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [look]);
 
   useEffect(() => {
