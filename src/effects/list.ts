@@ -714,9 +714,11 @@ const BASE: Effect[] = [
     vec3 effect(vec2 uv){
       vec2 p = uv * 2.0 - 1.0;
       float r = length(p);
-      float k = 1.0 + uAmount * r * r;
-      vec2 q = p / k * (1.0 + uAmount) * 0.5 + 0.5;
-      if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return vec3(0.0);
+      // outwards for a bulge, inwards for a dent; the corners stay corners
+      float k = uAmount >= 0.0
+        ? (1.0 + uAmount) / (1.0 + uAmount * r * r)
+        : (1.0 - uAmount * r * r * 0.5) / (1.0 - uAmount);
+      vec2 q = p * k * 0.5 + 0.5;
       return texture(uTexture, q).rgb;
     }`,
   },
