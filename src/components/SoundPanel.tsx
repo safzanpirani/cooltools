@@ -6,7 +6,7 @@ import { useStore } from "../store";
 import { useUi } from "../ui";
 import { Icon } from "./icons";
 import { FileButton } from "./TopBar";
-import { Button } from "./parts";
+import { Button, keepFocus } from "./parts";
 
 function Meters() {
   const root = useRef<HTMLDivElement>(null);
@@ -80,7 +80,7 @@ export function SoundPanel() {
           ) : (
             <p>Add an effect and it will move with the sound.</p>
           )}
-          <Button label="Stop sound" onClick={stopSound} />
+          <Button label="Stop sound" onClick={() => keepFocus(stopSound, ".sound-pick button")} />
         </>
       )}
     </div>
