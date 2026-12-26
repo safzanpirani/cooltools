@@ -66,7 +66,12 @@ function ModButton({ node, control }: { node: PipelineNode; control: SliderContr
     root.current?.querySelector<HTMLElement>("button")?.focus();
   };
   return (
-    <div className="mod" ref={root}>
+    <div
+      className="mod"
+      ref={root}
+      // Safari gives a clicked button no focus: only a real next control closes the menu
+      onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+    >
       <button
         type="button"
         className={`mod-btn ${mod ? "on" : ""}`}
