@@ -1,5 +1,5 @@
 // Files, pasted pictures and drops into the stage.
-import { useStore } from "./store";
+import { mediaGeneration, useStore } from "./store";
 
 export class MediaError extends Error {}
 
@@ -27,6 +27,7 @@ export async function openFile(file: File): Promise<void> {
     }
   }
   if (!file.type.startsWith("image/") && !isHeic(file)) throw new MediaError(`${file.name} isn’t a photo, a video or a song.`);
+  const generation = mediaGeneration();
   let bitmap: ImageBitmap;
   try {
     bitmap = await decode(file);
@@ -35,7 +36,12 @@ export async function openFile(file: File): Promise<void> {
     // SVG has no size of its own to decode; draw it through an image element
     const svg = file.type === "image/svg+xml" ? await drawSvg(file).catch(() => null) : null;
     if (!svg) throw new MediaError("That picture couldn’t be opened. It may be damaged; try saving it again as JPEG or PNG.");
+    if (generation !== mediaGeneration()) return;
     return store.setPhoto(svg, svg.width, svg.height, file.name);
+  }
+  if (generation !== mediaGeneration()) {
+    bitmap.close();
+    return;
   }
   store.setPhoto(bitmap, bitmap.width, bitmap.height, file.name);
 }

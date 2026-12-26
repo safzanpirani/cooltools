@@ -74,6 +74,8 @@ let videoUrl: string | null = null;
 let videoEl: HTMLVideoElement | null = null;
 let photo: ImageBitmap | null = null;
 let mediaRequestGeneration = 0;
+// lets a slow decode notice a newer source took its place
+export const mediaGeneration = () => mediaRequestGeneration;
 
 function stopVideo(video: HTMLVideoElement, url?: string | null) {
   video.pause();
