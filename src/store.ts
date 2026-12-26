@@ -184,7 +184,7 @@ export const useStore = create<State>((set, get) => {
       const node = makeNode(effectId);
       const next = [...get().pipeline];
       next.splice(at ?? next.length, 0, node);
-      edit(next, { selected: node.uid });
+      edit(get().sound ? linkSound(next) : next, { selected: node.uid });
     },
     removeNode: (id) => {
       const s = get();
