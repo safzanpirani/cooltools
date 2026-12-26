@@ -182,9 +182,11 @@ export function stopSound(): void {
 export const soundTrack = (): MediaStreamTrack | null => output?.stream.getAudioTracks()[0] ?? null;
 
 function avg(data: Uint8Array, from: number, to: number): number {
+  const lo = Math.max(0, Math.min(from, data.length));
+  const hi = Math.max(lo, Math.min(to, data.length));
   let sum = 0;
-  for (let i = from; i < to; i++) sum += data[i];
-  return sum / ((to - from) * 255);
+  for (let i = lo; i < hi; i++) sum += data[i];
+  return hi > lo ? sum / ((hi - lo) * 255) : 0;
 }
 
 // Reads the analyser once per frame; getBands returns the latest values.
@@ -192,7 +194,8 @@ export function updateBands(now: number): Record<AudioBand, number> {
   if (analyser && bins) {
     analyser.getByteFrequencyData(bins);
     const hz = analyser.context.sampleRate / analyser.fftSize;
-    const at = (f: number) => Math.max(1, Math.round(f / hz));
+    const last = analyser.frequencyBinCount - 1;
+    const at = (f: number) => Math.min(last, Math.max(1, Math.round(f / hz)));
     const bass = avg(bins, at(35), at(150) + 1);
     const raw = { bass, mid: avg(bins, at(300), at(2600)), treble: avg(bins, at(4000), at(12000)), level: avg(bins, at(40), at(9000)) };
     // a beat is bass clearly above its own recent average
