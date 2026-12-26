@@ -335,6 +335,8 @@ progress::-moz-progress-bar { background: var(--go); }
 @media (pointer: coarse) {
   .unbare { opacity: 1; }
   .seed { height: var(--tap); }
+  .segments button { min-height: var(--tap); }
+  .swatches button { height: 40px; }
   .grip, .node-x { width: 40px; }
   /* the wider buttons take this room, so the longest name still fits a 264px panel */
   .node-head { padding-right: 0; }
