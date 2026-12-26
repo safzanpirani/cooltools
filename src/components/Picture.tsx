@@ -59,7 +59,21 @@ export function Picture() {
     fit();
     const o = new ResizeObserver(fit);
     o.observe(el);
-    return () => o.disconnect();
+    // a window moved to a sharper screen keeps its size but needs more pixels
+    let density: MediaQueryList;
+    const denser = () => {
+      fit();
+      watch();
+    };
+    const watch = () => {
+      density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+      density.addEventListener("change", denser, { once: true });
+    };
+    watch();
+    return () => {
+      o.disconnect();
+      density.removeEventListener("change", denser);
+    };
   }, [source, full]);
 
   // the eye follows the pointer everywhere, and a mouse stirs without a click
