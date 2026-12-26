@@ -1,6 +1,6 @@
 // Loader and typed calls for the pixel kernel (source: wasm/pixels.rs).
-// It is fetched the first time an effect or a GIF needs it.
-import wasmUrl from "./pixels.wasm?url";
+// Embed the small kernel so the encoder and effects also work offline.
+import wasmUrl from "./pixels.wasm?url&inline";
 
 interface Kernel {
   memory: WebAssembly.Memory;

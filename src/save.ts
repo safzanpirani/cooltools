@@ -1,6 +1,7 @@
 // Pictures, GIFs, videos and links out of the stage.
 import { soundTrack } from "./audio";
 import type { EncodeReply, EncodeRequest } from "./encode.worker";
+import Encoder from "./encode.worker.ts?worker&inline";
 import { stage } from "./stage";
 import { encodeState, useStore } from "./store";
 
@@ -9,7 +10,8 @@ let nextId = 1;
 const jobs = new Map<number, (r: EncodeReply) => void>();
 function send(m: EncodeRequest, transfer: Transferable[] = []) {
   if (!worker) {
-    worker = new Worker(new URL("./encode.worker.ts", import.meta.url), { type: "module" });
+    // A first save must work even if the connection drops after the page loads.
+    worker = new Encoder();
     worker.onmessage = (e: MessageEvent<EncodeReply>) => jobs.get(e.data.id)?.(e.data);
   }
   worker.postMessage(m, transfer);
