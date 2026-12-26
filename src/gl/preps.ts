@@ -293,7 +293,14 @@ class Trails implements Prep {
     // quality changes while playing must not wipe the echo
     const keepSize = this.hist.a && Math.abs(this.hist.a.w / this.hist.a.h - w / h) < 0.02;
     const fresh = keepSize ? false : this.hist.ensure(gpu, w, h);
+    // it sharpens with the picture though, and stays that sharp
+    const old = this.hist.a!;
+    const [tw, th] = w > old.w ? [w, h] : [old.w, old.h];
     if (c.step || fresh) {
+      if (this.hist.b!.w !== tw || this.hist.b!.h !== th) {
+        gpu.give(this.hist.b);
+        this.hist.b = gpu.take(tw, th);
+      }
       const k = Math.min(3, Math.max(0.2, c.dt * 60)) || 1;
       const pass = (first: boolean, kk: number) => {
         gpu.run("trail", TRAIL, this.hist.b!, { uTexture: input.tex, uOld: this.hist.a!.tex }, {
