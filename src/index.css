@@ -183,6 +183,12 @@ progress::-moz-progress-bar { background: var(--go); }
 .switch span { display: block; width: 17px; height: 17px; margin: 2px; border-radius: 50%; background: linear-gradient(#fff, #dfe0dc); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
 [aria-checked="true"] > .switch { background: var(--go); border-color: var(--go-edge); }
 [aria-checked="true"] > .switch span { transform: translateX(15px); }
+/* light on light: a darker groove when off, a dark rim round the lime and its knob when on */
+@media (prefers-color-scheme: light) {
+  .switch { background: #7c7e77; border-color: #7c7e77; }
+  [aria-checked="true"] > .switch { border-color: #6a8210; }
+  [aria-checked="true"] > .switch span { box-shadow: 0 0 0 1px #6a8210, 0 1px 2px rgb(0 0 0 / 0.4); }
+}
 .switch-only { width: auto; padding: 0 4px; }
 .choice { display: grid; gap: 4px; padding-top: 4px; }
 .choice > span { padding-left: 11px; }
