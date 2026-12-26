@@ -32,6 +32,8 @@ function CodeEditor({ node }: { node: PipelineNode }) {
       <textarea
         aria-label="Shader code"
         spellCheck={false}
+        autoCapitalize="none"
+        autoCorrect="off"
         rows={12}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}

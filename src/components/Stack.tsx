@@ -132,7 +132,7 @@ function SeedField({ seed }: { seed: string }) {
         useStore.getState().remix(text);
       }}
     >
-      <input className="field seed" aria-label="Remix code" title="Remix code" value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() && text !== seed && useStore.getState().remix(text)} />
+      <input className="field seed" aria-label="Remix code" title="Remix code" value={text} spellCheck={false} autoCapitalize="none" autoCorrect="off" onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() && text !== seed && useStore.getState().remix(text)} />
     </form>
   );
 }
