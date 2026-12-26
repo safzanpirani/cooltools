@@ -325,7 +325,12 @@ export class Renderer {
       }
       if (s.effect.resources) {
         let r = this.resources.get(s.effect.id);
-        if (!r) this.resources.set(s.effect.id, (r = s.effect.resources(this.gl)));
+        if (!r) {
+          // building resources may bind textures; keep them off unit 0 where uTexture lives
+          this.gl.activeTexture(this.gl.TEXTURE0 + unit);
+          r = s.effect.resources(this.gl);
+          this.resources.set(s.effect.id, r);
+        }
         for (const t of r.textures ?? []) gpu.tex(p, t.uniform + tail, t.texture, unit++);
         for (const u of r.uniforms ?? []) gpu.set(p, u.name + tail, u.value);
       }
