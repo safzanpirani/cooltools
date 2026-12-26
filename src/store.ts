@@ -57,6 +57,7 @@ interface State {
   setCode: (uid: string, code: string) => void;
   setMask: (uid: string, mask: Partial<MaskParams> | null) => void;
   clear: () => void;
+  load: (pipeline: PipelineNode[]) => void;
   applyLook: (preset: Preset | null) => void;
   remix: (seed?: string) => void;
 
@@ -238,6 +239,7 @@ export const useStore = create<State>((set, get) => {
     clear: () => {
       if (get().pipeline.length) edit([], { selected: null, look: "Original" });
     },
+    load: (pipeline) => edit(pipeline, { selected: null }),
     applyLook: (preset) => {
       const nodes = preset ? nodesFromPreset(preset) : [];
       edit(get().sound ? linkSound(nodes) : nodes, { selected: null, look: preset?.name ?? "Original" });

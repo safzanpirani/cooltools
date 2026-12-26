@@ -54,7 +54,11 @@ export default function App() {
 
   useEffect(opening, []);
   useEffect(() => {
-    const hash = () => location.hash.length > 1 && begin();
+    // a link opened over their own stack leaves it one undo away
+    const hash = () => {
+      const shared = decodeState(location.hash.slice(1));
+      if (shared) useStore.getState().load(shared);
+    };
     window.addEventListener("hashchange", hash);
     return () => window.removeEventListener("hashchange", hash);
   }, []);
