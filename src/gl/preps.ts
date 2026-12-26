@@ -24,7 +24,7 @@ export interface PrepContext {
   virtual: readonly [number, number];
   time: number;
   dt: number;
-  // false while exporting: use the state on screen, do not advance it
+  // false for an export or a redraw at rest: use the state on screen, do not advance it
   step: boolean;
   still: boolean;
   thumb: boolean;

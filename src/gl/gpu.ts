@@ -37,8 +37,9 @@ export class Gpu {
   private free: Target[] = [];
   private live = new Set<Target>();
   private clock = 0;
-  // exports set `wait` and block on shaders; live frames never do, and learn
-  // from `missing` that a pass was skipped because its shader is not ready
+  // exports, and a canvas just cleared by a resize, set `wait` and block on
+  // shaders; other live frames learn from `missing` that a pass was skipped
+  // because its shader is not ready
   wait = false;
   missing = false;
 

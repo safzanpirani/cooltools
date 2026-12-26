@@ -32,7 +32,7 @@ export interface Frame {
   level: number;
   // state key for simulations: the stage and the previews never share one
   scope: string;
-  // block until every shader is compiled (exports)
+  // block until every shader is compiled (exports, or a canvas just cleared by a resize)
   wait?: boolean;
   stirs?: readonly Stir[];
 }
@@ -105,7 +105,7 @@ export class Renderer {
   private resources = new Map<string, EffectResources>();
   private plans = new Map<string, Group[]>();
   private frame = 0;
-  // passes drawn by the last full frame, for the tests
+  // passes drawn by the last full frame, for measuring
   passes = 0;
 
   constructor(canvas: HTMLCanvasElement) {
