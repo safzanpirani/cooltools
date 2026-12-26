@@ -53,6 +53,17 @@ async function drawSvg(file: File): Promise<HTMLCanvasElement> {
     const img = new Image();
     img.src = url;
     await img.decode();
+    if (!img.naturalWidth || !img.naturalHeight) {
+      // Firefox reports no size for an SVG with only a viewBox, so write the viewBox's size into the file
+      const doc = new DOMParser().parseFromString(await file.text(), "image/svg+xml");
+      const box = doc.documentElement.getAttribute("viewBox")?.trim().split(/[\s,]+/);
+      if (box) {
+        doc.documentElement.setAttribute("width", box[2]);
+        doc.documentElement.setAttribute("height", box[3]);
+        img.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
+        await img.decode();
+      }
+    }
     const k = 1600 / Math.max(img.naturalWidth || 1600, img.naturalHeight || 1600);
     const c = document.createElement("canvas");
     c.width = Math.round((img.naturalWidth || 1600) * k);
