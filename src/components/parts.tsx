@@ -104,7 +104,7 @@ export function Slider({ label, min, max, step, value, origin, onChange, onDone,
         if (e.button !== 0) return;
         const el = e.currentTarget;
         const box = el.getBoundingClientRect();
-        const startX = e.clientX, startV = value;
+        const startX = e.clientX, startY = e.clientY, startV = value;
         let active = e.pointerType !== "touch";
         const at = (x: number) => snap(min + ((x - box.left) / box.width) * span);
         if (active) {
@@ -114,7 +114,8 @@ export function Slider({ label, min, max, step, value, origin, onChange, onDone,
         const move = (ev: PointerEvent) => {
           // touch drags from where the value is, so scrolling never changes it
           if (!active) {
-            if (Math.abs(ev.clientX - startX) < 5) return;
+            const dx = Math.abs(ev.clientX - startX);
+            if (dx < 5 || dx < Math.abs(ev.clientY - startY)) return;
             active = true;
             el.setPointerCapture(ev.pointerId);
           }
