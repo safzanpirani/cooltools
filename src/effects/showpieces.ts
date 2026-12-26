@@ -120,7 +120,7 @@ export const SHOWPIECES: Effect[] = [
       }
       vec2 e = 1.5 / vec2(textureSize(uHeight, 0));
       float h = hgt(q);
-      vec2 g = vec2(hgt(q + vec2(e.x, 0.0)) - hgt(q - vec2(e.x, 0.0)), hgt(q + vec2(0.0, e.y)) - hgt(q - vec2(0.0, e.y))) / (2.0 * e * asp.yx / asp.y);
+      vec2 g = vec2(hgt(q + vec2(e.x, 0.0)) - hgt(q - vec2(e.x, 0.0)), hgt(q + vec2(0.0, e.y)) - hgt(q - vec2(0.0, e.y))) / (2.0 * e * asp);
       vec3 n = normalize(vec3(-g * uDepth * 0.22, 1.0));
       vec3 L = vec3((lp - q) * asp, 0.38);
       float dist = length(L); vec3 ld = L / dist;
