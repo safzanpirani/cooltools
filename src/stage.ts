@@ -150,6 +150,7 @@ class Stage {
           if (p.pipeline.some((n) => !live.has(`stage${n.uid}`))) {
             // another stack has another cost: measure it afresh
             this.samples = [];
+            this.raisedFrom = this.ceilingUntil = 0;
             this.restacked = performance.now();
             this.renderer?.sweep((id) => !id.startsWith("stage") || live.has(id));
             // freed after a moment, so quick browsing reuses them instead
