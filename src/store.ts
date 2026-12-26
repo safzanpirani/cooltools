@@ -206,7 +206,15 @@ export const useStore = create<State>((set, get) => {
       next.splice(i + 1, 0, copy);
       edit(next, { selected: copy.uid });
     },
-    resetNode: (id) => change(id, (n) => ({ ...n, params: defaultParams(n.effectId), mods: undefined, reach: undefined, mask: undefined })),
+    resetNode: (id) =>
+      change(id, (n) => ({
+        ...n,
+        params: defaultParams(n.effectId),
+        mods: undefined,
+        reach: undefined,
+        mask: undefined,
+        ...(n.effectId === "custom" ? { code: CUSTOM_DEFAULT } : {}),
+      })),
     setParam: (id, uniform, value) => change(id, (n) => ({ ...n, params: { ...n.params, [uniform]: value } }), `${id}.${uniform}`),
     setParams: (id, values) => change(id, (n) => ({ ...n, params: { ...n.params, ...values } }), `${id}.${Object.keys(values).join()}`),
     setMod: (id, uniform, source) =>
