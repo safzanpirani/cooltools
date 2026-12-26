@@ -75,8 +75,11 @@ let videoUrl: string | null = null;
 let videoEl: HTMLVideoElement | null = null;
 let photo: ImageBitmap | null = null;
 let mediaRequestGeneration = 0;
-// lets a slow decode notice a newer source took its place
-export const mediaGeneration = () => mediaRequestGeneration;
+// Reserve the source when decoding starts, not when the first photo finishes.
+export function beginPhotoRequest() {
+  const generation = ++mediaRequestGeneration;
+  return () => generation === mediaRequestGeneration;
+}
 
 function stopVideo(video: HTMLVideoElement, url?: string | null) {
   video.pause();
@@ -184,8 +187,8 @@ export const useStore = create<State>((set, get) => {
     addEffect: (effectId, at) => {
       const node = makeNode(effectId);
       const next = [...get().pipeline];
-      next.splice(at ?? next.length, 0, node);
-      edit(get().sound ? linkSound(next) : next, { selected: node.uid });
+      next.splice(at ?? next.length, 0, get().sound ? linkNode(node) : node);
+      edit(next, { selected: node.uid });
     },
     removeNode: (id) => {
       const s = get();
@@ -325,13 +328,20 @@ export const useStore = create<State>((set, get) => {
       releaseMedia();
       cameraStream = stream;
       videoEl = video;
+      const activeFacing = stream.getVideoTracks()[0]?.getSettings().facingMode ?? facing;
       set({
-        source: { kind: "camera", el: video, w: video.videoWidth || 1280, h: video.videoHeight || 720, name: "Camera", mirror: facing === "user" },
+        source: { kind: "camera", el: video, w: video.videoWidth || 1280, h: video.videoHeight || 720, name: "Camera", mirror: activeFacing === "user" },
         playing: true,
       });
     },
   };
 });
+
+function linkNode(n: PipelineNode): PipelineNode {
+  const a = EFFECT_BY_ID[n.effectId].audio;
+  if (!a || !n.enabled || n.mods?.[a.uniform]) return n;
+  return { ...n, mods: { ...n.mods, [a.uniform]: a.band }, reach: { ...n.reach, [a.uniform]: LINK_REACH } };
+}
 
 // Give every effect that has a good slider for it a band, unless the stack
 // already listens to something.
@@ -339,10 +349,9 @@ export function linkSound(pipeline: PipelineNode[]): PipelineNode[] {
   if (pipeline.some((n) => n.mods && Object.values(n.mods).some((m) => m !== "sine" && m !== "saw"))) return pipeline;
   let left = 3;
   return pipeline.map((n) => {
-    const a = EFFECT_BY_ID[n.effectId].audio;
-    if (!a || !n.enabled || left === 0 || n.mods?.[a.uniform]) return n;
-    left--;
-    return { ...n, mods: { ...n.mods, [a.uniform]: a.band }, reach: { ...n.reach, [a.uniform]: LINK_REACH } };
+    const linked = left ? linkNode(n) : n;
+    if (linked !== n) left--;
+    return linked;
   });
 }
 

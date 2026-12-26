@@ -129,9 +129,15 @@ function MaskControls({ node }: { node: PipelineNode }) {
 export function Controls({ node }: { node: PipelineNode }) {
   const effect = EFFECT_BY_ID[node.effectId];
   const { setParam, setReach, endEdit, resetNode, duplicateNode, removeNode } = useStore.getState();
+  const [editorKey, setEditorKey] = useState(0);
+  const reset = () => {
+    // Discard even a draft still waiting for its first compile.
+    if (effect.id === "custom") setEditorKey((key) => key + 1);
+    resetNode(node.uid);
+  };
   return (
     <div className="controls">
-      {effect.id === "custom" && <CodeEditor node={node} />}
+      {effect.id === "custom" && <CodeEditor key={editorKey} node={node} />}
       {effect.controls.map((c) => {
         if (c.when && node.params[c.when.uniform] !== c.when.is) return null;
         const val = node.params[c.uniform];
@@ -171,7 +177,7 @@ export function Controls({ node }: { node: PipelineNode }) {
       })}
       <MaskControls node={node} />
       <div className="node-tools">
-        <Button icon="reset" label="Reset" onClick={() => resetNode(node.uid)} />
+        <Button icon="reset" label="Reset" onClick={reset} />
         <Button icon="copy" label="Double" onClick={() => duplicateNode(node.uid)} />
         <Button icon="trash" label="Remove" onClick={() => removeNode(node.uid)} />
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { hasLfoMods } from "../audio";
 import { EFFECT_BY_ID, EFFECTS } from "../effects/list";
 import type { Effect } from "../effects/types";
 import { PRESETS, type Preset } from "../presets";
@@ -199,7 +200,7 @@ function PlayTools() {
   const setPlaying = useStore((s) => s.setPlaying);
   const compare = useStore((s) => s.compare);
   const setCompare = useStore((s) => s.setCompare);
-  const still = useStore((s) => s.source?.kind === "photo" && !s.pipeline.some((n) => n.enabled && (EFFECT_BY_ID[n.effectId].animated || n.effectId === "liquid" || n.code?.includes("uTime"))));
+  const still = useStore((s) => s.source?.kind === "photo" && !hasLfoMods(s.pipeline) && !s.pipeline.some((n) => n.enabled && (EFFECT_BY_ID[n.effectId].animated || n.effectId === "liquid" || n.code?.includes("uTime"))));
   return (
     <>
       <Button icon="compare" label="Compare with the original" hint="C" bare aria-pressed={compare !== null} onClick={() => setCompare(compare === null ? 0.5 : null)} />
