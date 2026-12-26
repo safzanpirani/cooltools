@@ -4,7 +4,8 @@ import { gifFrame, loadPixels } from "./wasm/pixels";
 export type EncodeRequest =
   | { kind: "image"; id: number; pixels: ArrayBuffer; w: number; h: number; type: string }
   | { kind: "gif-start"; id: number; w: number; h: number; delay: number }
-  | { kind: "gif-frame"; id: number; pixels: ArrayBuffer }
+  // `hold`: for how many steps of `delay` the frame stays up
+  | { kind: "gif-frame"; id: number; pixels: ArrayBuffer; hold: number }
   | { kind: "gif-end"; id: number }
   | { kind: "gif-drop"; id: number };
 export type EncodeReply = { id: number; frame?: number; blob?: Blob; error?: string };
@@ -39,11 +40,12 @@ async function handle(m: EncodeRequest) {
   const table = new Uint8Array(768);
   for (let i = 0; i < 256; i++) for (let k = 0; k < 3; k++) table[i * 3 + k] = Math.min(255, Math.max(0, palette[k * 256 + i]));
   g.parts.push(
-    new Uint8Array([0x21, 0xf9, 4, 4, ...word(g.delay), 0, 0, 0x2c, 0, 0, 0, 0, ...word(g.w), ...word(g.h), 0x87]),
+    new Uint8Array([0x21, 0xf9, 4, 4, ...word(g.delay * m.hold), 0, 0, 0x2c, 0, 0, 0, 0, ...word(g.w), ...word(g.h), 0x87]),
     table,
     data as Uint8Array<ArrayBuffer>,
   );
-  reply({ id: m.id, frame: ++g.frames });
+  g.frames += m.hold;
+  reply({ id: m.id, frame: g.frames });
 }
 
 let queue = Promise.resolve();

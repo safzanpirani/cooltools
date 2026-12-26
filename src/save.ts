@@ -37,8 +37,9 @@ export async function gifBlob(onProgress: (done: number) => void, signal: AbortS
   const k = GIF.long / Math.max(sw, sh);
   const w = Math.round(sw * k), h = Math.round(sh * k);
   const total = GIF.fps * GIF.seconds;
+  const step = Math.round(100 / GIF.fps);
   const id = nextId++;
-  send({ kind: "gif-start", id, w, h, delay: Math.round(100 / GIF.fps) });
+  send({ kind: "gif-start", id, w, h, delay: step });
   let failed: Error | null = null;
   let wake: (() => void) | null = null;
   let blob: Blob | null = null;
@@ -49,14 +50,21 @@ export async function gifBlob(onProgress: (done: number) => void, signal: AbortS
     wake?.();
   });
   try {
-    const start = performance.now();
-    for (let i = 0; i < total; i++) {
-      const due = start + (i * 1000) / GIF.fps - performance.now();
-      if (due > 0) await new Promise((f) => setTimeout(f, due));
+    let due = performance.now();
+    for (let i = 0; i < total; ) {
+      const early = due - performance.now();
+      if (early > 0) await new Promise((f) => setTimeout(f, early));
       if (signal.aborted) throw new DOMException("cancelled", "AbortError");
       if (failed) throw failed;
       const p = await stage.capture(w, h);
-      send({ kind: "gif-frame", id, pixels: p.pixels.buffer }, [p.pixels.buffer]);
+      // A slow phone needs longer than one step for a frame: show that frame
+      // for as long as it took, or the GIF runs too fast. A long gap is a
+      // hidden page, where the picture stands still too.
+      const now = performance.now();
+      const hold = Math.min(total - i, 5, Math.max(1, Math.ceil((now - due) / (step * 10))));
+      send({ kind: "gif-frame", id, pixels: p.pixels.buffer, hold }, [p.pixels.buffer]);
+      i += hold;
+      due = Math.max(now, due + hold * step * 10);
     }
     send({ kind: "gif-end", id });
     while (!blob) {
