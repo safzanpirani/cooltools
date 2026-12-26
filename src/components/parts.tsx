@@ -1,5 +1,6 @@
 // The site's own controls: button, slider, switch, segments, popover, color.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Icon, type IconName } from "./icons";
 
 export function useMedia(query: string): boolean {
@@ -14,6 +15,17 @@ export function useMedia(query: string): boolean {
   return on;
 }
 export const PHONE = "(max-width: 760px)";
+
+/** Makes a change that can take the focused control off the page. The keyboard
+ *  then goes on at the match number `at` of `next`, or the last one there is. */
+export function keepFocus(change: () => void, next: string, at = 0) {
+  // null after a click: a mouse keeps Space and the arrow keys for the picture
+  const focused = document.querySelector(":focus-visible");
+  flushSync(change);
+  if (!focused || focused.isConnected) return;
+  const all = document.querySelectorAll<HTMLElement>(next);
+  all[Math.min(at, all.length - 1)]?.focus();
+}
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: IconName;

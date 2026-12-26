@@ -7,7 +7,7 @@ import { stage } from "../stage";
 import { makeNode, nodesFromPreset, useStore } from "../store";
 import { useUi, type Tab } from "../ui";
 import { Icon, type IconName } from "./icons";
-import { Button, PHONE, Popover, Segments, Thumb, useMedia } from "./parts";
+import { Button, keepFocus, PHONE, Popover, Segments, Thumb, useMedia } from "./parts";
 import { SoundPanel } from "./SoundPanel";
 import { Stack } from "./Stack";
 
@@ -222,11 +222,16 @@ function Remix({ phone }: { phone?: boolean }) {
   );
 }
 
+/** Hides the controls or shows them; the keyboard goes on at the button for the way back. */
+export function setBare(bare: boolean) {
+  // phones have no hide button, so there it is the first tab
+  keepFocus(() => useUi.getState().setBare(bare), ".unbare button, .hide, .tabs button");
+}
+
 export function Dock() {
   const phone = useMedia(PHONE);
   const tab = useUi((s) => s.tab);
   const setTab = useUi((s) => s.setTab);
-  const setBare = useUi((s) => s.setBare);
   const count = useStore((s) => s.pipeline.length);
   const sound = useStore((s) => s.sound);
   const dock = useRef<HTMLDivElement>(null);
@@ -283,7 +288,7 @@ export function Dock() {
         <Remix />
         <Popover title="Sound" trigger={(p) => <Button icon="sound" label="Sound" className={sound ? "live" : ""} {...p} />}>{() => <SoundPanel />}</Popover>
         <PlayTools />
-        <Button icon="hide" label="Only the picture" hint="H" bare onClick={() => setBare(true)} />
+        <Button icon="hide" label="Only the picture" hint="H" bare className="hide" onClick={() => setBare(true)} />
       </div>
       {effects ? <Effects /> : <Looks phone={false} />}
     </div>

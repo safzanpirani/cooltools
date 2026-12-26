@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Dock } from "./components/Dock";
+import { Dock, setBare } from "./components/Dock";
 import { Picture, stepLook } from "./components/Picture";
 import { Button, PHONE, useMedia } from "./components/parts";
 import { RecordingBar } from "./components/recorder";
@@ -108,13 +108,13 @@ export default function App() {
         s.setPlaying(!s.playing);
       } else if (k === "r") s.remix();
       else if (k === "c") s.setCompare(s.compare === null ? 0.5 : null);
-      else if (k === "h") ui.setBare(!ui.bare);
+      else if (k === "h") setBare(!ui.bare);
       else if (k === "l") void share();
       else if (k === "arrowright" && !onButton) stepLook(1);
       else if (k === "arrowleft" && !onButton) stepLook(-1);
       else if ((k === "delete" || k === "backspace") && s.selected) s.removeNode(s.selected);
       else if (k === "escape") {
-        if (ui.bare) ui.setBare(false);
+        if (ui.bare) setBare(false);
         else if (s.compare !== null) s.setCompare(null);
         else s.select(null);
       }
@@ -151,7 +151,7 @@ export default function App() {
       )}
       {bare && (
         <div className="unbare">
-          <Button icon="hide" label="Show controls" hint="H" onClick={() => useUi.getState().setBare(false)} />
+          <Button icon="hide" label="Show controls" hint="H" onClick={() => setBare(false)} />
         </div>
       )}
       <RecordingBar />
