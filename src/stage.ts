@@ -35,6 +35,8 @@ interface Readback {
   sync: WebGLSync;
   size: number;
   done: (pixels: Uint8ClampedArray<ArrayBuffer>) => void;
+  // the graphics card dropped the pixels before they were read
+  fail?: () => void;
 }
 interface TimerQuery {
   readonly TIME_ELAPSED_EXT: number;
@@ -108,7 +110,9 @@ class Stage {
     const lost = (e: Event) => {
       e.preventDefault();
       this.lost = true;
+      const reads = this.reads;
       this.reads = [];
+      for (const job of reads) job.fail?.();
       this.query = null;
       this.batch = null;
       this.inflight = [];
@@ -704,7 +708,7 @@ class Stage {
 
   // ---- reading pixels without stopping the page ----
 
-  private read(r: Renderer, t: Target, done: Readback["done"]) {
+  private read(r: Renderer, t: Target, done: Readback["done"], fail?: Readback["fail"]) {
     const gl = r.gpu.gl;
     const size = t.w * t.h * 4;
     const buffer = gl.createBuffer()!;
@@ -713,7 +717,7 @@ class Stage {
     gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
     gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    this.reads.push({ buffer, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, size, done });
+    this.reads.push({ buffer, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, size, done, fail });
     gl.flush();
     this.wake();
   }
@@ -760,7 +764,7 @@ class Stage {
           wait: true,
         });
         if (!ok) throw new Error("nothing drawn");
-        this.read(r, target, (pixels) => resolve({ pixels, w, h }));
+        this.read(r, target, (pixels) => resolve({ pixels, w, h }), () => reject(new Error("no picture")));
       } catch (e) {
         reject(e instanceof Error ? e : new Error(String(e)));
       } finally {
