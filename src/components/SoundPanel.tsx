@@ -54,7 +54,7 @@ export function SoundPanel() {
           <Icon name="drum" />
           <span>Built-in beat</span>
         </button>
-        <FileButton accept="audio/*" className={`btn ${sound === "song" ? "pressed" : ""}`} onFile={(f) => go("song", f)}>
+        <FileButton accept="audio/*" className="btn" pressed={sound === "song"} onFile={(f) => go("song", f)}>
           <Icon name="note" />
           <span>Your song</span>
         </FileButton>

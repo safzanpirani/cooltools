@@ -18,11 +18,11 @@ export async function open(file: File | undefined | null) {
   }
 }
 
-export function FileButton({ children, accept, onFile, className }: { children: React.ReactNode; accept: string; onFile: (f: File) => void; className: string }) {
+export function FileButton({ children, accept, onFile, className, pressed }: { children: React.ReactNode; accept: string; onFile: (f: File) => void; className: string; pressed?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className={className} onClick={() => ref.current?.click()}>
+      <button type="button" className={className} aria-pressed={pressed} onClick={() => ref.current?.click()}>
         {children}
       </button>
       <input

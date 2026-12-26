@@ -88,11 +88,11 @@ svg { flex: none; display: block; }
 }
 .btn > span:only-child { padding-left: 3px; }
 .btn:hover:not(:disabled) { background: linear-gradient(var(--top), var(--hover)); }
-.btn:active:not(:disabled), .btn[aria-pressed="true"], .btn[aria-expanded="true"], .btn.pressed {
+.btn:active:not(:disabled), .btn[aria-pressed="true"], .btn[aria-expanded="true"] {
   background: var(--press);
   box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35);
 }
-.btn[aria-pressed="true"], .btn.pressed { color: var(--ink); border-color: var(--go-edge); }
+.btn[aria-pressed="true"] { color: var(--ink); border-color: var(--go-edge); }
 .btn-icon { padding: 0; }
 button.btn-main:disabled { color: color-mix(in srgb, var(--go-ink) 55%, transparent); }
 .btn-main { background: linear-gradient(var(--go-top), var(--go)); border-color: var(--go-edge); color: var(--go-ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), var(--lift); }
