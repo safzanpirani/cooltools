@@ -7,11 +7,12 @@ In-browser live picture effects. React 19 + TypeScript + Vite + Zustand, raw Web
 ```bash
 npm run build        # tsrs -b && vite build (the type check)
 npm run lint         # oxlint
+npm test             # bun test: links, undo, looks and remix
 npm run build:wasm   # only after changing wasm/pixels.rs; commit the .wasm
 macshot run scripts/make-stills.js   # after changing a look, the eye or an effect a look uses
 ```
 
-There is no test suite. Shader errors only show at run time, so open every effect you touched in a browser. `window.__stage` and `window.__store` expose the loop and the state for measuring: `__stage.frames`, `gpuMs`, `quality`, `renderer.passes`, `renderer.gpu.stats`.
+The tests cover the state, not the picture. Shader errors only show at run time, so open every effect you touched in a browser. `window.__stage` and `window.__store` expose the loop and the state for measuring: `__stage.frames`, `gpuMs`, `quality`, `renderer.passes`, `renderer.gpu.stats`.
 
 ## Adding an effect
 

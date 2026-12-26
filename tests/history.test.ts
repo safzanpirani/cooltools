@@ -488,7 +488,7 @@ test("load replaces the stack, clears the open controls and stays one undo away"
   expect(clone(s().pipeline)).toEqual(loaded);
 });
 
-test.failing("undo and redo bring back the look the stack came from", () => {
+test("undo and redo bring back the look the stack came from", () => {
   const s = () => useStore.getState();
   const [first, second] = PRESETS;
   s().applyLook(first);

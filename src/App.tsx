@@ -91,8 +91,8 @@ export default function App() {
       const s = useStore.getState();
       const ui = useUi.getState();
       const mod = e.metaKey || e.ctrlKey;
-      if (typing) return;
       const k = e.key.toLowerCase();
+      if (typing && !(mod && k === "s")) return;
       if (mod && k === "z") {
         e.preventDefault();
         return e.shiftKey ? s.redo() : s.undo();

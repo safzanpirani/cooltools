@@ -128,6 +128,8 @@ let editAt = 0;
 
 export const useStore = create<State>((set, get) => {
   // every change to the stack goes through here, so everything can be undone
+  // which look a stack in the history was, so Undo marks its tile again
+  const lookOf = new WeakMap<PipelineNode[], string>();
   const edit = (pipeline: PipelineNode[], extra: Partial<State> = {}, key: string | null = null) => {
     const s = get();
     if (pipeline === s.pipeline) return;
@@ -135,6 +137,7 @@ export const useStore = create<State>((set, get) => {
     const joined = key !== null && key === editKey && now - editAt < 900 && s.past.length > 0;
     editKey = key;
     editAt = now;
+    if (s.look) lookOf.set(s.pipeline, s.look);
     set({
       pipeline,
       look: null,
@@ -150,9 +153,10 @@ export const useStore = create<State>((set, get) => {
     const pipeline = s[from].at(-1);
     if (!pipeline) return;
     editKey = null;
+    if (s.look) lookOf.set(s.pipeline, s.look);
     set({
       pipeline,
-      look: null,
+      look: lookOf.get(pipeline) ?? null,
       [from]: s[from].slice(0, -1),
       [to]: [...s[to], s.pipeline],
       selected: pipeline.some((n) => n.uid === s.selected) ? s.selected : null,
