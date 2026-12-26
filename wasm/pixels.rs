@@ -227,11 +227,50 @@ pub unsafe extern "C" fn palette(px: *const u8, count: usize, k: usize, pal: *mu
             *s.add(2) += c.2;
             *s.add(3) += 1.0;
         }
+        let mut empty = false;
         for j in 0..k {
             let s = scratch.add(j * 4);
             let n = *s.add(3);
             if n > 0.0 {
                 put(j, (*s / n, *s.add(1) / n, *s.add(2) / n));
+            } else if warm != 0 {
+                put(j, (1.0e6, 1.0e6, 1.0e6));
+                empty = true;
+            }
+        }
+        // entries the picture does not use take the samples farthest from the
+        // colours it does, so warming can acquire a new scene's colours
+        if empty {
+            for i in 0..count {
+                let c = at(i);
+                *scratch.add(i) = nearest(pal, k, c.0, c.1, c.2).1;
+            }
+            for j in 0..k {
+                if *pal.add(j) < 1.0e6 {
+                    continue;
+                }
+                let mut far = 0;
+                let mut best = 0.0;
+                for i in 0..count {
+                    let d = *scratch.add(i);
+                    if d > best {
+                        best = d;
+                        far = i;
+                    }
+                }
+                if best <= 0.0 {
+                    break;
+                }
+                let c = at(far);
+                put(j, c);
+                for i in 0..count {
+                    let p = at(i);
+                    let (r, g, b) = (p.0 - c.0, p.1 - c.1, p.2 - c.2);
+                    let d = r * r * 0.3 + g * g * 0.5 + b * b * 0.2;
+                    if d < *scratch.add(i) {
+                        *scratch.add(i) = d;
+                    }
+                }
             }
         }
     }
