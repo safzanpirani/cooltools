@@ -86,13 +86,15 @@ export function TopBar() {
   const redo = useStore((s) => s.redo);
   const facing = facingOf(source);
   const onCamera = source?.kind === "camera";
+  // with the camera switch the bar is too long for a phone
+  const crowded = phone && onCamera;
   return (
     <header className="topbar">
       <h1 className="brand">cooltools</h1>
       <div className="group">
-        <FileButton accept="image/*,video/*,.heic,.heif" onFile={open} className="btn btn-main">
+        <FileButton accept="image/*,video/*,.heic,.heif" onFile={open} className={`btn btn-main ${crowded ? "btn-icon" : ""}`}>
           <Icon name="image" />
-          <span>{phone ? "Open" : "Open photo or video"}</span>
+          <span className={crowded ? "hidden" : undefined}>{phone ? "Open" : "Open photo or video"}</span>
         </FileButton>
         <SourceMenu />
         {onCamera && (phone || touch) && (
