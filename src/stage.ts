@@ -221,6 +221,9 @@ class Stage {
     // a new picture starts calm: no stirs or echoes from the last one
     r.sweep(() => false);
     this.stirs.length = 0;
+    // nor previews of it, which would land on the ready-made ones
+    r.gpu.give(this.batch?.target);
+    this.batch = null;
     for (const t of this.thumbs) t.dirty = true;
     this.touch();
   }
@@ -720,7 +723,9 @@ class Stage {
   private sendBatch(r: Renderer) {
     const { target, items } = this.batch!;
     this.batch = null;
+    const source = this.source;
     this.read(r, target, (pixels) => {
+      if (this.source !== source) return;
       const all = new ImageData(pixels, target.w, target.h);
       items.forEach((t, i) => {
         const x = (i & 1) * THUMB.w, y = (i >> 1) * THUMB.h;
