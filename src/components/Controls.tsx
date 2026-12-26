@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { applyMods, MOD_NAMES, MOD_SOURCES } from "../audio";
 import { EFFECT_BY_ID } from "../effects/list";
 import { defaultMask, type ModSource, type PipelineNode, type SliderControl } from "../effects/types";
@@ -17,18 +17,28 @@ function CodeEditor({ node }: { node: PipelineNode }) {
     own.current = node.code;
     if (node.code !== undefined && node.code !== draft) setDraft(node.code);
   }
+  const commit = useCallback(() => {
+    if (draft === node.code) return;
+    own.current = draft;
+    setCode(node.uid, draft);
+  }, [draft, node.code, node.uid, setCode]);
   // compile while typing; a broken shader leaves the picture as it was
   useEffect(() => {
-    if (draft === node.code) return;
-    const t = setTimeout(() => {
-      own.current = draft;
-      setCode(node.uid, draft);
-    }, 350);
+    const t = setTimeout(commit, 350);
     return () => clearTimeout(t);
-  }, [draft, node.code, node.uid, setCode]);
+  }, [commit]);
   return (
     <div className="code">
-      <textarea aria-label="Shader code" spellCheck={false} rows={12} value={draft} onChange={(e) => setDraft(e.target.value)} />
+      <textarea
+        aria-label="Shader code"
+        spellCheck={false}
+        rows={12}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        // saving, or leaving the field, takes the last keystrokes along
+        onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && commit()}
+        onBlur={commit}
+      />
       {err && <pre role="alert">{err}</pre>}
     </div>
   );
