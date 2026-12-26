@@ -821,8 +821,10 @@ class Stage {
         reject(e instanceof Error ? e : new Error(String(e)));
       } finally {
         r.gpu.give(target);
-        // a 12-megapixel target is too big to keep around
-        r.gpu.trim(0);
+        // a 12-megapixel target is too big to keep around; the small ones of
+        // a GIF are used again for its next frame
+        if (w * h > 1e6) r.gpu.trim(0);
+        else this.trimAt = performance.now() + 700;
         this.invalidate();
       }
     });
