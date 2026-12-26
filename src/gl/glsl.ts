@@ -110,10 +110,12 @@ export interface StageCode {
 }
 
 // User-written code compiles alone and unchanged, exactly as it always did.
+// Its lines count from 1, so an error names the line seen in the editor.
 export function customShader(stage: StageCode): string {
   return `${HEAD}${COMMON}
 ${declare(stage.effect)}
 uniform vec4 uMaskA; uniform vec3 uMaskB;
+#line 1
 ${stage.body}
 void main(){
   vec3 cool_c = effect(vTexCoord);
