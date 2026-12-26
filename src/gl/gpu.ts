@@ -66,7 +66,7 @@ export class Gpu {
       gl.attachShader(prog, this.vert);
       gl.attachShader(prog, fs);
       gl.linkProgram(prog);
-      p = { prog, ready: false, error: null, used: 0, locs: new Map(), shaders: [fs], src: text };
+      p = { prog, ready: false, error: null, used: ++this.clock, locs: new Map(), shaders: [fs], src: text };
       this.programs.set(key, p);
       if (this.programs.size > MAX_PROGRAMS) this.evict();
     }
