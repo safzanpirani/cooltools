@@ -6,7 +6,7 @@ import { getShaderError, onShaderErrors } from "../gl/renderer";
 import { stage } from "../stage";
 import { useStore } from "../store";
 import { Icon } from "./icons";
-import { Button, ColorField, Segments, Slider, Switch } from "./parts";
+import { Button, ColorField, keepFocus, Segments, Slider, Switch } from "./parts";
 
 function CodeEditor({ node }: { node: PipelineNode }) {
   const setCode = useStore((s) => s.setCode);
@@ -138,7 +138,10 @@ function MaskControls({ node }: { node: PipelineNode }) {
   );
 }
 
-export function Controls({ node }: { node: PipelineNode }) {
+/** Where the keyboard goes on in the stack: the effects' names, or the button of an empty stack. */
+export const NAMES = ".node-name, .stack-empty .btn";
+
+export function Controls({ node, at }: { node: PipelineNode; at: number }) {
   const effect = EFFECT_BY_ID[node.effectId];
   const { setParam, setReach, endEdit, resetNode, duplicateNode, removeNode } = useStore.getState();
   const [editorKey, setEditorKey] = useState(0);
@@ -190,8 +193,8 @@ export function Controls({ node }: { node: PipelineNode }) {
       <MaskControls node={node} />
       <div className="node-tools">
         <Button icon="reset" label="Reset" onClick={reset} />
-        <Button icon="copy" label="Double" onClick={() => duplicateNode(node.uid)} />
-        <Button icon="trash" label="Remove" onClick={() => removeNode(node.uid)} />
+        <Button icon="copy" label="Double" onClick={() => keepFocus(() => duplicateNode(node.uid), NAMES, at + 1)} />
+        <Button icon="trash" label="Remove" onClick={() => keepFocus(() => removeNode(node.uid), NAMES, at)} />
       </div>
     </div>
   );

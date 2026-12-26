@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { NAMES } from "./components/Controls";
 import { Dock, setBare } from "./components/Dock";
 import { Picture, stepLook } from "./components/Picture";
-import { Button, PHONE, useMedia } from "./components/parts";
+import { Button, keepFocus, PHONE, useMedia } from "./components/parts";
 import { RecordingBar } from "./components/recorder";
 import { Stack } from "./components/Stack";
 import { open, savePicture, share, TopBar } from "./components/TopBar";
@@ -102,6 +103,7 @@ export default function App() {
         return void savePicture("image/png");
       }
       if (mod || e.altKey) return;
+      const at = s.pipeline.findIndex((n) => n.uid === s.selected);
       const onButton = e.target instanceof HTMLElement && e.target.closest("button, [role=slider], [role=dialog]");
       if (k === " " && !onButton) {
         e.preventDefault();
@@ -112,11 +114,11 @@ export default function App() {
       else if (k === "l") void share();
       else if (k === "arrowright" && !onButton) stepLook(1);
       else if (k === "arrowleft" && !onButton) stepLook(-1);
-      else if ((k === "delete" || k === "backspace") && s.selected) s.removeNode(s.selected);
+      else if ((k === "delete" || k === "backspace") && s.selected) keepFocus(() => s.removeNode(s.selected!), NAMES, at);
       else if (k === "escape") {
         if (ui.bare) setBare(false);
         else if (s.compare !== null) s.setCompare(null);
-        else s.select(null);
+        else keepFocus(() => s.select(null), NAMES, at);
       }
     };
     window.addEventListener("paste", paste);

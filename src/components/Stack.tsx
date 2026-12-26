@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import { EFFECT_BY_ID } from "../effects/list";
 import { useStore } from "../store";
 import { useUi } from "../ui";
-import { Controls } from "./Controls";
+import { Controls, NAMES } from "./Controls";
 import { Icon } from "./icons";
-import { Button, Switch } from "./parts";
+import { Button, keepFocus, Switch } from "./parts";
 
 export function Stack() {
   const pipeline = useStore((s) => s.pipeline);
@@ -65,7 +65,7 @@ export function Stack() {
         <h2>Stack</h2>
         {look === "Remix" && seed && <SeedField seed={seed} />}
         <span className="grow" />
-        {pipeline.length > 0 && <Button label="Start over" kind="quiet" onClick={clear} />}
+        {pipeline.length > 0 && <Button label="Start over" kind="quiet" onClick={() => keepFocus(clear, NAMES)} />}
       </header>
       {pipeline.length === 0 && (
         <div className={`stack-empty ${drop !== null ? "over" : ""}`}>
@@ -103,11 +103,11 @@ export function Stack() {
                   <Icon name="chevron" size={18} />
                 </button>
                 <Switch label={effect.name} hideLabel on={node.enabled} onChange={() => toggleNode(node.uid)} />
-                <button type="button" className="node-x" aria-label={`Remove ${effect.name}`} title="Remove" onClick={() => removeNode(node.uid)}>
+                <button type="button" className="node-x" aria-label={`Remove ${effect.name}`} title="Remove" onClick={() => keepFocus(() => removeNode(node.uid), NAMES, i)}>
                   <Icon name="close" size={16} />
                 </button>
               </div>
-              {open && <Controls node={node} />}
+              {open && <Controls node={node} at={i} />}
             </li>
           );
         })}
