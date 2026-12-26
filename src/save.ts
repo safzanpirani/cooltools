@@ -3,7 +3,7 @@ import { soundTrack } from "./audio";
 import type { EncodeReply, EncodeRequest } from "./encode.worker";
 import Encoder from "./encode.worker.ts?worker&inline";
 import { stage } from "./stage";
-import { encodeState, useStore } from "./store";
+import { encodeState, useStore, type Source } from "./store";
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -100,8 +100,18 @@ export function recordVideo(): Recording {
   const chunks: Blob[] = [];
   let dropped = false;
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14_000_000 });
+  const end = () => {
+    if (rec.state !== "inactive") rec.stop();
+  };
+  // A video keeps one shape. A picture of another shape would be squeezed into
+  // it, so the video ends there and what it has is saved.
+  const shape = (s: Source | null) => (s && s.kind !== "scene" ? s.w / s.h : 0);
+  const unwatch = useStore.subscribe((s, p) => {
+    if (Math.abs(shape(s.source) - shape(p.source)) > 0.01) end();
+  });
   const done = new Promise<Blob | null>((resolve, reject) => {
     const clean = () => {
+      unwatch();
       stream.getTracks().forEach((t) => t.stop());
       stage.lockSize(false);
       if (compare !== null) useStore.getState().setCompare(compare);
@@ -119,9 +129,6 @@ export function recordVideo(): Recording {
     };
   });
   rec.start(500);
-  const end = () => {
-    if (rec.state !== "inactive") rec.stop();
-  };
   return {
     done,
     stop: end,
