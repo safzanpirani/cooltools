@@ -314,6 +314,8 @@ export const useStore = create<State>((set, get) => {
     },
     startCamera: async (facing = "user") => {
       const generation = ++mediaRequestGeneration;
+      // many phones open the other camera only once the first one is off
+      cameraStream?.getTracks().forEach((t) => t.stop());
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing },
         audio: false,
