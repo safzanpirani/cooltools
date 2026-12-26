@@ -102,7 +102,7 @@ export default function App() {
         return void savePicture("image/png");
       }
       if (mod || e.altKey) return;
-      const onButton = e.target instanceof HTMLElement && e.target.closest("button, [role=slider]");
+      const onButton = e.target instanceof HTMLElement && e.target.closest("button, [role=slider], [role=dialog]");
       if (k === " " && !onButton) {
         e.preventDefault();
         s.setPlaying(!s.playing);
