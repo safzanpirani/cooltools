@@ -816,12 +816,12 @@ const BASE: Effect[] = [
       vec2 p = vec2(uv.x + wob, uv.y);
       vec2 o = vec2(uSmear / uResolution.x, 0.0);
       vec3 c = vec3(texture(uTexture, p + o).r, texture(uTexture, p).g, texture(uTexture, p - o).b);
-      float band = step(0.985, hash21(vec2(floor(uv.y * 240.0), floor(uTime * 14.0))));
+      float band = step(0.985, hash21(vec2(floor(uv.y * 240.0), mod(floor(uTime * 14.0), 512.0))));
       float n = hash21(floor(uv * uResolution) + 0.5 + fract(uTime) * 913.0);
       c = mix(c, vec3(n), band * uNoise);
       c += (n - 0.5) * 0.06 * uNoise;
       float head = smoothstep(0.06, 0.0, uv.y) * uNoise;
-      c = mix(c, vec3(hash21(vec2(uv.x * 90.0, uTime * 20.0))), head * 0.6);
+      c = mix(c, vec3(hash21(vec2(uv.x * 90.0, mod(uTime * 20.0, 512.0)))), head * 0.6);
       return clamp(c, 0.0, 1.0);
     }`,
   },
