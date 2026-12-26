@@ -175,8 +175,10 @@ function SaveMenu({ phone }: { phone: boolean }) {
                   <Button
                     icon="copy"
                     label="Copy"
-                    disabled={busy !== null}
+                    // disabled while it copies, it would lose the keyboard
+                    disabled={busy !== null && busy !== "copy"}
                     onClick={async () => {
+                      if (busy) return;
                       setBusy("copy");
                       try {
                         await navigator.clipboard.write([new ClipboardItem({ "image/png": pictureBlob("image/png") })]);
