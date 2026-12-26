@@ -195,12 +195,6 @@ function follow(el: HTMLElement, move: (e: PointerEvent) => void, end: (e: Point
 function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: number } }) {
   const setMask = useStore((s) => s.setMask);
   const m = node.mask!;
-  // the size handle sits on the ring, on the side with more room, and never
-  // outside the picture: on a phone the circle is wider than the screen
-  const cx = m.cx * box.w, reach = m.size * box.h;
-  const sizeAt = Math.min(box.w - 22, Math.max(22, cx + (m.cx > 0.5 ? -reach : reach)));
-  // how far the ring lies beyond its handle, kept while dragging
-  const beyond = reach - Math.abs(sizeAt - cx);
   const drag = (apply: (x: number, y: number) => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const el = e.currentTarget;
@@ -209,6 +203,10 @@ function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: n
     follow(el, (ev) => apply((ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height), () => useStore.getState().endEdit());
   };
   const clamp = (v: number) => +Math.min(1, Math.max(0, v)).toFixed(3);
+  // On top of the ring, or below it for a high circle: beside it the handle was
+  // off a tall screen or under the stack. It stays where a hand can reach it.
+  const sizeAt = m.cy < 0.35 ? Math.min(0.88, m.cy + m.size) : Math.max(0.12, m.cy - m.size);
+  const resize = (size: number) => setMask(node.uid, { size: +Math.min(1, Math.max(0.02, size)).toFixed(3) });
   const nudge = (e: React.KeyboardEvent) => {
     const d = { ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, -0.01], ArrowDown: [0, 0.01] }[e.key];
     if (!d) return;
@@ -221,8 +219,8 @@ function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: n
       {m.type === 1 && (
         <>
           <div className="mask-ring" style={{ left: m.cx * box.w, top: m.cy * box.h, width: m.size * box.h * 2, height: m.size * box.h * 2 }} />
-          <button type="button" className="mask-dot mask-size" aria-label="Mask size" style={{ left: sizeAt, top: m.cy * box.h }}
-            onPointerDown={drag((x, y) => setMask(node.uid, { size: +Math.min(1, Math.max(0.02, (Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) + beyond) / box.h)).toFixed(3) }))} />
+          <button type="button" className="mask-dot mask-size" aria-label="Mask size" style={{ left: m.cx * box.w, top: sizeAt * box.h }}
+            onPointerDown={drag((x, y) => resize(Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) / box.h))} />
         </>
       )}
       <button type="button" className="mask-dot" aria-label="Mask center" style={{ left: m.cx * box.w, top: m.cy * box.h }} onKeyDown={nudge}
