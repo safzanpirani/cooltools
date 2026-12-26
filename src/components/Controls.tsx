@@ -136,7 +136,7 @@ function MaskControls({ node }: { node: PipelineNode }) {
         <>
           {m.type === 2 && num("Angle", "angle", 0, 360, 1)}
           {num("Soft edge", "feather", 0.001, 0.5, 0.001)}
-          <Switch label="Swap inside and outside" on={m.invert > 0.5} onChange={(v) => setMask(node.uid, { invert: v ? 1 : 0 })} />
+          <Switch label={m.type === 2 ? "Swap sides" : "Swap inside and outside"} on={m.invert > 0.5} onChange={(v) => setMask(node.uid, { invert: v ? 1 : 0 })} />
         </>
       )}
     </div>
