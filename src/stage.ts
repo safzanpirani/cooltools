@@ -97,7 +97,10 @@ class Stage {
   // Budget: start light, step up when the machine proves it can carry more.
   private auto = 0.5;
   private autoAt = 0;
-  private late: number[] = [];
+  // seconds each recent frame took, or Infinity when the GPU was behind
+  private steps: number[] = [];
+  // battery savers refresh the page 30 times a second, whatever is drawn
+  private saver = false;
   private raisedFrom = 0;
   private ceiling = 1;
   private ceilingUntil = 0;
@@ -543,15 +546,24 @@ class Stage {
   // One budget for the picture, the simulations and the previews: fall fast
   // when frames run long, rise slowly and only with room to spare.
   private adapt(now: number, dt: number, blocked: boolean) {
-    this.late.push(blocked || dt > 0.0245 ? 1 : 0);
-    if (this.late.length > 14) this.late.shift();
-    const misses = this.late.reduce((n, v) => n + v, 0);
+    const { steps } = this;
+    steps.push(blocked ? Infinity : dt);
+    if (steps.length > 14) steps.shift();
+    if (this.saver && steps.length === 14 && steps.every((v) => v <= 0.0245)) this.saver = false;
+    const limit = this.saver ? 0.049 : 0.0245;
+    const misses = steps.reduce((n, v) => n + (v > limit ? 1 : 0), 0);
     const since = now - this.autoAt;
     const go = (level: number) => {
       this.auto = Math.round(level * 100) / 100;
       this.autoAt = now;
-      this.late = [];
+      this.steps = [];
     };
+    // At the smallest size, with the GPU done before every frame, an even 30 a
+    // second is the pace of the screen and not the cost of the picture.
+    if (!this.saver && this.auto <= 0.3 && misses === 14 && steps.every((v) => v < 0.04) && !this.idle.slice(-14).includes(0)) {
+      this.saver = true;
+      return go(0.5);
+    }
     if (misses >= 4 && since > 220 && this.auto > 0.3) {
       // the last step up was one too many: do not try it again for a while
       if (this.raisedFrom && since < 2500) {
@@ -561,7 +573,7 @@ class Stage {
       this.raisedFrom = 0;
       return go(Math.max(0.3, this.auto * (misses >= 9 ? 0.6 : 0.78)));
     }
-    if (since < 800 || this.late.length < 14 || misses > 0) return;
+    if (since < 800 || steps.length < 14 || misses > 0) return;
     const top = now < this.ceilingUntil ? this.ceiling : 1;
     const next = Math.min(top, this.auto * 1.22);
     if (next <= this.auto + 0.01) return;
