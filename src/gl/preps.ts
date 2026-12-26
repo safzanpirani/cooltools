@@ -609,7 +609,8 @@ class Diffusion implements Prep {
       return;
     }
     const size = `${w}x${h}`;
-    const moving = c.step && !c.still && !c.thumb && this.tex !== null && this.size === size;
+    // below full size a photo is being changed too; at rest it is read at once
+    const moving = c.step && (!c.still || c.level < 1) && !c.thumb && this.tex !== null && this.size === size;
     if (this.pixels.length !== w * h * 4) this.pixels = new Uint8Array(w * h * 4);
     // big grids and slower machines redraw the dots at half the rate
     if (moving && (c.level < 0.75 || w * h > 200_000) && (this.beat = !this.beat)) return;
