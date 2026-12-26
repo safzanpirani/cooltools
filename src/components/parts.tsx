@@ -111,11 +111,14 @@ export function Slider({ label, min, max, step, value, origin, onChange, onDone,
           el.setPointerCapture(e.pointerId);
           onChange(at(e.clientX));
         }
+        let scrolling = false;
         const move = (ev: PointerEvent) => {
           // touch drags from where the value is, so scrolling never changes it
           if (!active) {
             const dx = Math.abs(ev.clientX - startX);
-            if (dx < 5 || dx < Math.abs(ev.clientY - startY)) return;
+            const dy = Math.abs(ev.clientY - startY);
+            if (dy >= 5 && dy > dx) scrolling = true;
+            if (scrolling || dx < 5) return;
             active = true;
             el.setPointerCapture(ev.pointerId);
           }
@@ -124,7 +127,7 @@ export function Slider({ label, min, max, step, value, origin, onChange, onDone,
           else onChange(at(ev.clientX));
         };
         const up = (ev: PointerEvent) => {
-          if (ev.type === "pointerup" && !active && Math.abs(ev.clientX - startX) < 5) onChange(at(ev.clientX));
+          if (ev.type === "pointerup" && !active && !scrolling && Math.max(Math.abs(ev.clientX - startX), Math.abs(ev.clientY - startY)) < 5) onChange(at(ev.clientX));
           el.removeEventListener("pointermove", move);
           el.removeEventListener("pointerup", up);
           el.removeEventListener("pointercancel", up);

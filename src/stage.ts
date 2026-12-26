@@ -66,12 +66,9 @@ class Stage {
   private source: Source | null = null;
   private dirty = true;
   private sharp = false;
-  // where the compare line was in the last frame
-  private wiped: number | null = null;
   private last = 0;
   private clock = 0;
   private touched = 0;
-  private changed = 0;
   // last time the stack got other effects
   private restacked = 0;
   private stirs: Stir[] = [];
@@ -162,7 +159,7 @@ class Stage {
         }
         else if (s.compare !== p.compare || s.playing !== p.playing || s.sound !== p.sound) {
           // Pause also stops what still settles from the last change
-          if (p.playing && !s.playing) this.changed = -1e9;
+          if (p.playing && !s.playing) this.touched = -1e9;
           this.invalidate();
         }
       }),
@@ -257,7 +254,7 @@ class Stage {
 
   // the stack changed: keep the hand feeling fast, sharpen once it rests
   touch() {
-    this.touched = this.changed = performance.now();
+    this.touched = performance.now();
     this.invalidate();
   }
   invalidate() {
@@ -439,7 +436,7 @@ class Stage {
     const waves = hasLfoMods(pipeline);
     const lfo = playing && waves;
     const settle = r.settleTime(pipeline, "stage");
-    const settling = settle > 0 && (settle === Infinity ? playing : now - this.changed < settle);
+    const settling = settle > 0 && (settle === Infinity ? playing : now - this.touched < settle);
     const moving =
       (playing && (s.kind === "scene" || this.animated(pipeline))) || lfo || sound !== null || settling || this.hold !== null;
     if (s.kind === "scene" && playing) this.moveScene(now, dt);
@@ -473,8 +470,8 @@ class Stage {
         target: null,
         split: compare,
         scene: this.scene(),
-        // moving only the compare line must not move a picture at rest
-        step: busy || compare === this.wiped,
+        // At rest a wipe, resize or capture redraws without advancing the simulation.
+        step: busy || (!this.sharp && this.touched >= 0),
         still: s.kind === "photo" || !busy,
         scope: "stage",
         level: want,
@@ -483,7 +480,6 @@ class Stage {
       if (this.draw(r, frame)) {
         this.dirty = false;
         this.sharp = !busy;
-        this.wiped = compare;
         this.stirs.length = 0;
         this.frames++;
       }

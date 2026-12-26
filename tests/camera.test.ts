@@ -17,7 +17,8 @@ class FakeVideo extends EventTarget {
 }
 
 const video = new FakeVideo();
-const track = { stop() {}, getSettings: () => ({ facingMode: "user" }) };
+let stopped = false;
+const track = { stop() { stopped = true; }, getSettings: () => ({ facingMode: "user" }) };
 const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
 Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => video } });
 Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => stream } });
@@ -36,4 +37,21 @@ test("turning the phone gives the camera's picture its new shape", async () => {
   const scene = useStore.getState().source;
   video.turn(720, 1280);
   expect(useStore.getState().source).toBe(scene);
+});
+
+test("a failed switch releases the first camera and leaves a usable picture", async () => {
+  await useStore.getState().startCamera();
+  stopped = false;
+  const open = navigator.mediaDevices.getUserMedia;
+  navigator.mediaDevices.getUserMedia = async () => {
+    expect(stopped).toBe(true);
+    throw new Error("camera unavailable");
+  };
+  try {
+    await expect(useStore.getState().startCamera("environment")).rejects.toThrow("camera unavailable");
+    expect(useStore.getState().source?.kind).toBe("scene");
+    expect(video.srcObject).toBeNull();
+  } finally {
+    navigator.mediaDevices.getUserMedia = open;
+  }
 });

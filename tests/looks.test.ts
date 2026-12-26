@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { EFFECTS } from "../src/effects/list";
+import { mergedShader } from "../src/gl/glsl";
 import { PRESETS } from "../src/presets";
 import { remixNodes } from "../src/remix";
 import { decodeState, encodeState, makeNode } from "./store";
@@ -20,6 +21,11 @@ test("effects only name uniforms and sliders that exist", () => {
   for (const effect of EFFECTS) {
     const controls = effect.controls.map((c) => c.uniform);
     for (const body of effect.passes ?? [effect.glsl ?? ""]) {
+      const shader = mergedShader([{ effect, body, masked: false }]);
+      for (const c of effect.controls) {
+        const type = c.type === "color" ? "vec3" : "float";
+        if (!shader.includes(`uniform ${type} ${c.uniform}_0;`)) problems.add(`${effect.id}: missing ${type} ${c.uniform}`);
+      }
       const declared = Array.from(body.matchAll(/\buniform\s+\w+\s+(\w+)\s*;/g), (match) => match[1]);
       const known = new Set(["uTexture", "uResolution", "uTime", ...controls, ...declared]);
       for (const [name] of body.matchAll(/\bu[A-Z]\w*\b/g)) {

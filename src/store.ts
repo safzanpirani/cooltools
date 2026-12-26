@@ -316,10 +316,15 @@ export const useStore = create<State>((set, get) => {
       const generation = ++mediaRequestGeneration;
       // many phones open the other camera only once the first one is off
       cameraStream?.getTracks().forEach((t) => t.stop());
+      const failed = (error: unknown): never => {
+        // A failed switch cannot leave the stopped camera selected.
+        if (generation === mediaRequestGeneration && cameraStream) get().setScene("eye");
+        throw error;
+      };
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing },
         audio: false,
-      });
+      }).catch(failed);
       const video = document.createElement("video");
       video.srcObject = stream;
       video.muted = true;
@@ -332,7 +337,7 @@ export const useStore = create<State>((set, get) => {
         await video.play();
       } catch (error) {
         drop();
-        throw error;
+        failed(error);
       }
       if (generation !== mediaRequestGeneration) return drop();
       releaseMedia();
