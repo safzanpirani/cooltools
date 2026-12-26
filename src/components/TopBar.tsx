@@ -6,7 +6,7 @@ import { stage } from "../stage";
 import { useStore, type Source } from "../store";
 import { useUi } from "../ui";
 import { Icon } from "./icons";
-import { Button, PHONE, Popover, Segments, useMedia } from "./parts";
+import { Button, keepFocus, PHONE, Popover, Segments, useMedia } from "./parts";
 import { useRecorder } from "./recorder";
 
 export async function open(file: File | undefined | null) {
@@ -198,7 +198,7 @@ function SaveMenu({ phone }: { phone: boolean }) {
                 <Button icon="film" label="Record" disabled={busy !== null} onClick={() => { close(); record(length); }} />
               </section>
             )}
-            <section>
+            <section className="gif">
               <h2>GIF, 3 seconds</h2>
               {gif === null ? (
                 <Button
@@ -206,16 +206,20 @@ function SaveMenu({ phone }: { phone: boolean }) {
                   label="Make GIF"
                   disabled={busy !== null}
                   onClick={async () => {
-                    setBusy("gif");
-                    setGif(0);
+                    keepFocus(() => {
+                      setBusy("gif");
+                      setGif(0);
+                    }, ".gif button");
                     abort.current = new AbortController();
                     try {
                       if (await deliver(await gifBlob(setGif, abort.current.signal))) say("GIF saved");
                     } catch (e) {
                       if (!(e instanceof DOMException)) say("The GIF couldn’t be made. Try again.", true);
                     }
-                    setGif(null);
-                    setBusy(null);
+                    keepFocus(() => {
+                      setGif(null);
+                      setBusy(null);
+                    }, ".gif button");
                   }}
                 />
               ) : (
