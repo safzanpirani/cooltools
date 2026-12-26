@@ -77,6 +77,8 @@ const facingOf = (source: Source | null) => (source?.kind === "camera" && !sourc
 
 export function TopBar() {
   const phone = useMedia(PHONE);
+  // tablets have two cameras as well
+  const touch = useMedia("(pointer: coarse)");
   const source = useStore((s) => s.source);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
@@ -93,7 +95,7 @@ export function TopBar() {
           <span>{phone ? "Open" : "Open photo or video"}</span>
         </FileButton>
         <SourceMenu />
-        {onCamera && phone && (
+        {onCamera && (phone || touch) && (
           <Button
             icon="flip"
             label="Switch camera"

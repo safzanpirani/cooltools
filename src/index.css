@@ -317,6 +317,8 @@ progress::-moz-progress-bar { background: var(--go); }
 }
 @media (max-width: 1080px) and (min-width: 761px) {
   :root { --side: 264px; }
+  /* leaves room for the camera switch on a 768px tablet */
+  .topbar { gap: 8px; }
 }
 @media (max-height: 560px) {
   .tile { width: 72px; }
