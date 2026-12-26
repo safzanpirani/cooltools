@@ -338,7 +338,7 @@ export function linkSound(pipeline: PipelineNode[]): PipelineNode[] {
   let left = 3;
   return pipeline.map((n) => {
     const a = EFFECT_BY_ID[n.effectId].audio;
-    if (!a || !n.enabled || left === 0) return n;
+    if (!a || !n.enabled || left === 0 || n.mods?.[a.uniform]) return n;
     left--;
     return { ...n, mods: { ...n.mods, [a.uniform]: a.band }, reach: { ...n.reach, [a.uniform]: LINK_REACH } };
   });
