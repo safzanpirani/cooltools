@@ -132,10 +132,17 @@ class Stage {
     document.addEventListener("visibilitychange", visible);
     this.loadStills();
     this.build();
-    if (reduced.matches) useStore.getState().setPlaying(false);
+    // less motion: samples and photos wait for Play; a video or camera was asked for
+    const calm = (s: Source | null) => {
+      if (reduced.matches && (s?.kind === "scene" || s?.kind === "photo")) useStore.getState().setPlaying(false);
+    };
+    calm(useStore.getState().source);
     const off = [
       useStore.subscribe((s, p) => {
-        if (s.source !== p.source) this.setSource(s.source);
+        if (s.source !== p.source) {
+          this.setSource(s.source);
+          calm(s.source);
+        }
         if (s.pipeline !== p.pipeline) {
           this.touch();
           // a node that left takes its simulation and targets with it
