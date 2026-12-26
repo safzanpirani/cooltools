@@ -220,8 +220,10 @@ class Stage {
 
   private watchVideo(el: HTMLVideoElement) {
     if (!("requestVideoFrameCallback" in el)) return;
+    // a turned phone brings the same camera as a new source: one watcher each
+    const source = this.source;
     const next = () => {
-      if (this.source?.el !== el) return;
+      if (this.source !== source) return;
       this.newVideoFrame = true;
       this.wake();
       el.requestVideoFrameCallback(next);

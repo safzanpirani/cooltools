@@ -341,6 +341,12 @@ export const useStore = create<State>((set, get) => {
         source: { kind: "camera", el: video, w: video.videoWidth || 1280, h: video.videoHeight || 720, name: "Camera", mirror: activeFacing === "user" },
         playing: true,
       });
+      // turning the phone turns the camera's picture with it
+      video.addEventListener("resize", () => {
+        const source = get().source;
+        const w = video.videoWidth, h = video.videoHeight;
+        if (source?.el === video && w && h && (w !== source.w || h !== source.h)) set({ source: { ...source, w, h } });
+      });
     },
   };
 });
