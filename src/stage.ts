@@ -406,7 +406,8 @@ class Stage {
         this.dirty = true;
       }
     }
-    const lfo = playing && hasLfoMods(pipeline);
+    const waves = hasLfoMods(pipeline);
+    const lfo = playing && waves;
     const settle = r.settleTime(pipeline, "stage");
     const settling = settle > 0 && (settle === Infinity ? playing : now - this.changed < settle);
     const moving =
@@ -432,7 +433,7 @@ class Stage {
       const [fw, fh] = this.hold ? [this.hold.w, this.hold.h] : this.restSize();
       const w = Math.max(16, Math.round(fw * want)), h = Math.max(16, Math.round(fh * want));
       const frame: Frame = {
-        pipeline: sound || lfo ? applyMods(pipeline, this.clock) : pipeline,
+        pipeline: sound || waves ? applyMods(pipeline, this.clock) : pipeline,
         time: this.clock,
         dt,
         w,
