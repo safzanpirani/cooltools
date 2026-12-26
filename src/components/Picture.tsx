@@ -29,6 +29,8 @@ export function stepLook(d: 1 | -1) {
   applyLook(next === 0 ? null : PRESETS[next - 1]);
 }
 
+const FLICK_MS = 450;
+
 export function Picture() {
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -98,14 +100,15 @@ export function Picture() {
     const effect = node ? EFFECT_BY_ID[node.effectId] : null;
     const x0 = e.clientX, y0 = e.clientY, t0 = e.timeStamp;
     let moved = false;
-    // a quick sideways flick with nothing to play goes to the next look
+    // a quick sideways flick goes to the next look; anything slower plays
     const flick = e.pointerType === "touch" && s.selected === null && !effect?.play?.absolute && node?.effectId !== "liquid";
     const play = effect?.play;
     const move = (ev: PointerEvent) => {
       const dx = (ev.clientX - x0) / r.width, dy = (y0 - ev.clientY) / r.height;
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
       moved = true;
-      if (!node || !play || flick) return;
+      if (!node || !play) return;
+      if (flick && ev.timeStamp - t0 < FLICK_MS && Math.abs(ev.clientX - x0) > Math.abs(ev.clientY - y0)) return;
       const values: Record<string, number> = {};
       const rows: { label: string; value: string }[] = [];
       for (const [axis, d, at] of [["x", dx, (ev.clientX - r.left) / r.width], ["y", dy, 1 - (ev.clientY - r.top) / r.height]] as const) {
@@ -129,7 +132,7 @@ export function Picture() {
       useStore.getState().endEdit();
       const dx = ev.clientX - x0;
       if (!moved) stage.blink();
-      else if (flick && ev.timeStamp - t0 < 450 && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(ev.clientY - y0) * 1.4) stepLook(dx < 0 ? 1 : -1);
+      else if (flick && ev.timeStamp - t0 < FLICK_MS && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(ev.clientY - y0) * 1.4) stepLook(dx < 0 ? 1 : -1);
     });
   }
 
