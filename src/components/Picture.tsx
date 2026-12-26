@@ -88,7 +88,9 @@ export function Picture() {
       const over = e.target === c || c.parentElement?.hasPointerCapture(e.pointerId);
       const fresh = last.x < 0 || e.timeStamp - last.t > 120;
       const s = useStore.getState();
-      if (over && !fresh && s.compare === null && playedNode(s.pipeline, s.selected)?.effectId === "liquid") {
+      // with reduced motion a paused picture moves only for a drag
+      const calm = !s.playing && e.buttons === 0 && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (over && !fresh && !calm && s.compare === null && playedNode(s.pipeline, s.selected)?.effectId === "liquid") {
         stage.stir(x, y, x - last.x, y - last.y);
       }
       last.x = over ? x : -1;
