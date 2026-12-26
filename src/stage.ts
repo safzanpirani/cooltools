@@ -314,7 +314,10 @@ class Stage {
   get aspect(): number {
     const s = this.source;
     if (!s) return 1.5;
-    return s.kind === "scene" ? this.box.w / this.box.h : s.w / s.h;
+    if (s.kind !== "scene") return s.w / s.h;
+    // a sample fills the screen, or the video being recorded
+    const { w, h } = this.hold ?? this.box;
+    return w / h;
   }
   private virtual(): [number, number] {
     const s = this.source;
