@@ -414,7 +414,8 @@ class Stage {
       (playing && (s.kind === "scene" || this.animated(pipeline))) || lfo || sound !== null || settling || this.hold !== null;
     if (s.kind === "scene" && playing) this.moveScene(now, dt);
 
-    const busy = moving || video !== null || now - this.touched < 170;
+    const live = video !== null && playing;
+    const busy = moving || live || now - this.touched < 170;
     const want = this.hold || !busy ? 1 : this.auto;
     if (want !== this.quality) {
       this.quality = want;
@@ -458,7 +459,7 @@ class Stage {
     this.pollQuery(r);
     this.pollReads(r);
     const more = this.drawThumbs(r, now, moving);
-    return moving || this.trimAt > 0 || this.dirty || !this.sharp || more || this.reads.length > 0 || (busy && !video) || this.query !== null;
+    return moving || this.trimAt > 0 || this.dirty || !this.sharp || more || this.reads.length > 0 || (busy && !live) || this.query !== null;
   }
 
   private draw(r: Renderer, f: Frame): boolean {
