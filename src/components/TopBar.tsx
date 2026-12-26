@@ -112,7 +112,7 @@ export function TopBar() {
         <Button icon="redo" label="Redo" hint="⇧⌘Z" bare disabled={!canRedo} onClick={redo} />
       </div>
       <div className="group">
-        <Button icon="share" label="Copy link" bare={phone} onClick={share} />
+        <Button icon="share" label={touch && navigator.share !== undefined ? "Share link" : "Copy link"} bare={phone} onClick={share} />
         <SaveMenu phone={phone} />
       </div>
     </header>
