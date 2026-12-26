@@ -325,6 +325,11 @@ progress::-moz-progress-bar { background: var(--go); }
 /* fingers on any screen size: tablets are wider than the phone rules reach */
 @media (pointer: coarse) {
   .unbare { opacity: 1; }
+  .seed { height: var(--tap); }
+  .grip, .node-x { width: 40px; }
+  /* the wider buttons take this room, so the longest name still fits a 264px panel */
+  .node-head { padding-right: 0; }
+  .node-name { gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
