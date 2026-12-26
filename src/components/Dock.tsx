@@ -59,6 +59,7 @@ function Looks({ phone }: { phone: boolean }) {
       if (!byHand.current) return;
       clearTimeout(t);
       t = window.setTimeout(() => {
+        if (!byHand.current) return;
         settle();
         byHand.current = false;
       }, 110);
