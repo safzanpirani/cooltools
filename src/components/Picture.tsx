@@ -195,6 +195,12 @@ function follow(el: HTMLElement, move: (e: PointerEvent) => void, end: (e: Point
 function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: number } }) {
   const setMask = useStore((s) => s.setMask);
   const m = node.mask!;
+  // the size handle sits on the ring, on the side with more room, and never
+  // outside the picture: on a phone the circle is wider than the screen
+  const cx = m.cx * box.w, reach = m.size * box.h;
+  const sizeAt = Math.min(box.w - 22, Math.max(22, cx + (m.cx > 0.5 ? -reach : reach)));
+  // how far the ring lies beyond its handle, kept while dragging
+  const beyond = reach - Math.abs(sizeAt - cx);
   const drag = (apply: (x: number, y: number) => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const el = e.currentTarget;
@@ -215,8 +221,8 @@ function MaskHandles({ node, box }: { node: PipelineNode; box: { w: number; h: n
       {m.type === 1 && (
         <>
           <div className="mask-ring" style={{ left: m.cx * box.w, top: m.cy * box.h, width: m.size * box.h * 2, height: m.size * box.h * 2 }} />
-          <button type="button" className="mask-dot mask-size" aria-label="Mask size" style={{ left: m.cx * box.w + m.size * box.h, top: m.cy * box.h }}
-            onPointerDown={drag((x, y) => setMask(node.uid, { size: +Math.min(1, Math.max(0.02, Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) / box.h)).toFixed(3) }))} />
+          <button type="button" className="mask-dot mask-size" aria-label="Mask size" style={{ left: sizeAt, top: m.cy * box.h }}
+            onPointerDown={drag((x, y) => setMask(node.uid, { size: +Math.min(1, Math.max(0.02, (Math.hypot((x - m.cx) * box.w, (y - m.cy) * box.h) + beyond) / box.h)).toFixed(3) }))} />
         </>
       )}
       <button type="button" className="mask-dot" aria-label="Mask center" style={{ left: m.cx * box.w, top: m.cy * box.h }} onKeyDown={nudge}
