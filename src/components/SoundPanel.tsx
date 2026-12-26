@@ -41,7 +41,7 @@ export function SoundPanel() {
     try {
       await startSound(kind, file);
     } catch (e) {
-      say(kind === "mic" ? micMessage(e) : "This browser can’t play that song. Try an MP3.", true);
+      say(kind === "mic" ? micMessage(e) : kind === "beat" ? "The beat didn’t start. Try again." : "This browser can’t play that song. Try an MP3.", true);
     }
   };
   const links = pipeline.flatMap((n) =>
